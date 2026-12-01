@@ -139,7 +139,7 @@ void so_cart(double * __restrict__ gctr,
 
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
     for (int p = 0; p <= LI+LJ; p++){
@@ -153,6 +153,8 @@ void so_cart(double * __restrict__ gctr,
         ur *= root;
     }
     __syncthreads();
+    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1,
+        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     // same prefactor as the scalar type-2 kernel (no extra 1/2 -- see header)
     const double fac = 16.0 * M_PI * M_PI * _common_fac[LI] * _common_fac[LJ];
@@ -287,7 +289,7 @@ void so_cart(double * __restrict__ gctr,
 
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
     for (int p = 0; p <= LI+LJ; p++){
@@ -301,6 +303,8 @@ void so_cart(double * __restrict__ gctr,
         ur *= root;
     }
     __syncthreads();
+    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1,
+        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     const double fac = 16.0 * M_PI * M_PI * _common_fac[LI] * _common_fac[LJ];
     constexpr int nreg = (nfi*nfj + THREADS - 1)/THREADS;

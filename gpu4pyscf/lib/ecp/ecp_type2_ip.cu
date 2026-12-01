@@ -20,7 +20,7 @@ void type2_cart_unrolled_sub(
     double *gctr, double *rca, double *rcb,
     const double *radi, const double *radj, const double ur,
     double *omegai, double *omegaj, double *rad_all,
-    double *angi, double *angj)
+    double *angi, double *angj, const OnsiteArgs oa)
 {
     constexpr int LI1 = LI+1;
     constexpr int LIC1 = LI+LC+1;
@@ -32,7 +32,7 @@ void type2_cart_unrolled_sub(
 
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     double ur_tmp = ur;
     for (int p = 0; p <= LI+LJ; p++){
@@ -46,6 +46,7 @@ void type2_cart_unrolled_sub(
         ur_tmp *= root;
     }
     __syncthreads();
+    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1, oa);
 
     constexpr int nfi = (LI+1) * (LI+2) / 2;
     constexpr int nfj = (LJ+1) * (LJ+2) / 2;
@@ -90,6 +91,7 @@ void type2_cart_kernel_precomp(
     const int LI, const int LJ, const int LC,
     double *rca, double *rcb,
     const double *radi, const double *radj, const double ur,
+    const OnsiteArgs oa,
     const bool compute_omegaj = true)
 {
     extern __shared__ double smem[];
@@ -108,7 +110,7 @@ void type2_cart_kernel_precomp(
 
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     double ur_tmp = ur;
     for (int p = 0; p <= LI+LJ; p++){
@@ -122,6 +124,7 @@ void type2_cart_kernel_precomp(
         ur_tmp *= root;
     }
     __syncthreads();
+    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1, oa);
 
     const int nfi = (LI+1) * (LI+2) / 2;
     const int nfj = (LJ+1) * (LJ+2) / 2;
@@ -251,14 +254,16 @@ void type2_cart_ip1(double *gctr,
 
     type2_cart_unrolled_sub<LI+1, LJ, LC>(
         buf, rca, rcb, radi_1, radj, ur,
-        omegai, omegaj, rad_all, angi, angj);
+        omegai, omegaj, rad_all, angi, angj,
+        make_onsite(dca, dcb, 1, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
     _li_down(gctr_smem, buf, LI, LJ);
     __syncthreads();
 
     if constexpr (LI > 0){
         type2_cart_unrolled_sub<LI-1, LJ, LC>(
             buf, rca, rcb, radi_0, radj, ur,
-            omegai, omegaj, rad_all, angi, angj);
+            omegai, omegaj, rad_all, angi, angj,
+            make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
         _li_up(gctr_smem, buf, LI, LJ);
         __syncthreads();
     }
@@ -346,11 +351,13 @@ void type2_cart_ip1_general(double *gctr,
     constexpr int NFJ_MAX = (AO_LMAX+1)*(AO_LMAX+2)/2;
     __shared__ double buf[NFI_MAX*NFJ_MAX];
 
-    type2_cart_kernel_precomp(buf, LI+1, LJ, LC, rca, rcb, radi_1, radj, ur, true);
+    type2_cart_kernel_precomp(buf, LI+1, LJ, LC, rca, rcb, radi_1, radj, ur,
+        make_onsite(dca, dcb, 1, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
     _li_down(gctr_smem, buf, LI, LJ);
     __syncthreads();
     if (LI > 0){
-        type2_cart_kernel_precomp(buf, LI-1, LJ, LC, rca, rcb, radi_0, radj, ur, true);
+        type2_cart_kernel_precomp(buf, LI-1, LJ, LC, rca, rcb, radi_0, radj, ur,
+            make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
         _li_up(gctr_smem, buf, LI, LJ);
         __syncthreads();
     }

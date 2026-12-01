@@ -78,7 +78,8 @@ void type2_cart_ipipv(double *gctr,
     constexpr int nfi2_max = (AO_LMAX+3)*(AO_LMAX+4)/2;
     constexpr int nfj_max = (AO_LMAX+1)*(AO_LMAX+2)/2;
     __shared__ double buf1[nfi2_max*nfj_max];
-    type2_cart_kernel_precomp(buf1, LI+2, LJ, LC, rca, rcb, radi_2, radj, ur, true);
+    type2_cart_kernel_precomp(buf1, LI+2, LJ, LC, rca, rcb, radi_2, radj, ur,
+        make_onsite(dca, dcb, 2, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
 
     constexpr int nfi1_max = (AO_LMAX+2)*(AO_LMAX+3)/2;
     extern __shared__ double smem[];
@@ -89,7 +90,8 @@ void type2_cart_ipipv(double *gctr,
     _li_down_and_write(gctr, buf, LI, LJ, nao);
     __syncthreads();
 
-    type2_cart_kernel_precomp(buf1, LI, LJ, LC, rca, rcb, radi_1, radj, ur, true);
+    type2_cart_kernel_precomp(buf1, LI, LJ, LC, rca, rcb, radi_1, radj, ur,
+        make_onsite(dca, dcb, 1, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
     set_shared_memory(buf, 3*nfi1_max*nfj_max);
     _li_up(buf, buf1, LI+1, LJ);
     __syncthreads();
@@ -103,7 +105,8 @@ void type2_cart_ipipv(double *gctr,
         _li_up_and_write(gctr, buf, LI, LJ, nao);
         __syncthreads();
         if (LI > 1){
-            type2_cart_kernel_precomp(buf1, LI-2, LJ, LC, rca, rcb, radi_0, radj, ur, true);
+            type2_cart_kernel_precomp(buf1, LI-2, LJ, LC, rca, rcb, radi_0, radj, ur,
+                make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
             set_shared_memory(buf, 3*nfi1_max*nfj_max);
             _li_up(buf, buf1, LI-1, LJ);
             __syncthreads();
@@ -182,7 +185,8 @@ void type2_cart_ipvip(double *gctr,
     constexpr int nfi1_max = (AO_LMAX+2)*(AO_LMAX+3)/2;
     constexpr int nfj1_max = (AO_LMAX+2)*(AO_LMAX+3)/2;
     __shared__ double buf1[nfi1_max*nfj1_max];
-    type2_cart_kernel_precomp(buf1, LI+1, LJ+1, LC, rca, rcb, radi_1, radj_1, ur, true);
+    type2_cart_kernel_precomp(buf1, LI+1, LJ+1, LC, rca, rcb, radi_1, radj_1, ur,
+        make_onsite(dca, dcb, 1, 1, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
 
     constexpr int nfi_max = (AO_LMAX+1)*(AO_LMAX+2)/2;
     extern __shared__ double smem[];
@@ -193,7 +197,8 @@ void type2_cart_ipvip(double *gctr,
     _lj_down_and_write(gctr, buf, LI, LJ, nao);
     __syncthreads();
     if (LI > 0){
-        type2_cart_kernel_precomp(buf1, LI-1, LJ+1, LC, rca, rcb, radi_0, radj_1, ur, true);
+        type2_cart_kernel_precomp(buf1, LI-1, LJ+1, LC, rca, rcb, radi_0, radj_1, ur,
+            make_onsite(dca, dcb, 0, 1, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
         set_shared_memory(buf, 3*nfi_max*nfj1_max);
         _li_up(buf, buf1, LI, LJ+1);
         __syncthreads();
@@ -202,14 +207,16 @@ void type2_cart_ipvip(double *gctr,
     }
 
     if (LJ > 0){
-        type2_cart_kernel_precomp(buf1, LI+1, LJ-1, LC, rca, rcb, radi_1, radj_0, ur, true);
+        type2_cart_kernel_precomp(buf1, LI+1, LJ-1, LC, rca, rcb, radi_1, radj_0, ur,
+            make_onsite(dca, dcb, 1, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
         set_shared_memory(buf, 3*nfi_max*nfj1_max);
         _li_down(buf, buf1, LI, LJ-1);
         __syncthreads();
         _lj_up_and_write(gctr, buf, LI, LJ, nao);
         __syncthreads();
         if (LI > 0){
-            type2_cart_kernel_precomp(buf1, LI-1, LJ-1, LC, rca, rcb, radi_0, radj_0, ur, true);
+            type2_cart_kernel_precomp(buf1, LI-1, LJ-1, LC, rca, rcb, radi_0, radj_0, ur,
+                make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env), true);
             set_shared_memory(buf, 3*nfi_max*nfj1_max);
             _li_up(buf, buf1, LI, LJ-1);
             __syncthreads();

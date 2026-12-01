@@ -21,7 +21,7 @@ void type1_rad_part(double* __restrict__ rad_all, const int LIJ, double k, doubl
     const double fac = kaij * kaij * aij;
     double r = 0.0;
     if (threadIdx.x < NGAUSS){
-        r = r128[threadIdx.x];
+        r = gc_r[threadIdx.x];
     }
     double tmp = r - kaij;
     tmp = fac - aij*tmp*tmp;

@@ -52,7 +52,7 @@ double rad_part(const int ish, const int *ecpbas, const double *env){
     double u1 = 0.0;
     double r = 0.0;
     if (threadIdx.x < NGAUSS){
-        r = r128[threadIdx.x];
+        r = gc_r[threadIdx.x];
     }
     for (int kp = 0; kp < npk; kp++){
         const double ak = env[exp_ptr+kp];
@@ -61,9 +61,85 @@ double rad_part(const int ish, const int *ecpbas, const double *env){
     }
     double w = 0.0;
     if (threadIdx.x < NGAUSS){
-        w = w128[threadIdx.x];
+        w = gc_w[threadIdx.x];
     }
     return u1 * pow(r, r_order) * w;
+}
+
+/*
+ * One-centre type-2 radial integrals in closed form.
+ *
+ * When bra shell, ket shell and the ECP sit on the same atom (rca = rcb = 0)
+ * every Bessel factor collapses to i_0(0) = 1, so only rad_all[p, 0, 0]
+ * survives and it is a sum of plain Gaussian moments:
+ *
+ *   rad_all[p,0,0] = sum_k c_k sum_ip sum_jp c_ip c_jp (-2a_ip)^oi (-2a_jp)^oj
+ *                    * Gamma((m+1)/2) / (2 gamma^((m+1)/2)),
+ *   m = p + n_k,  gamma = a_ip + a_jp + a_k .
+ *
+ * oi/oj are the derivative orders folded into radi/radj by type2_facs_rad*
+ * (the (-2a)^order prefactor). The quadrature path keeps ~1e-9..1e-6
+ * relative accuracy on steep core-like s primitives (a ~ 1e4..1e5), which the
+ * (2a)^2 weighting of the second derivatives turns into 1e-5..1e-4 absolute
+ * Hessian errors; the closed form removes that for the dominant one-centre
+ * terms. Must be called after the quadrature pass has been reduced into
+ * rad_all (it overwrites the [p,0,0] entries) and ends with __syncthreads().
+ */
+struct OnsiteArgs {
+    bool onsite;
+    int oi, oj;
+    int npi, npj;
+    const double *ai, *ci, *aj, *cj;
+    int ksh;
+    const int *ecpbas, *ecploc;
+    const double *env;
+};
+
+__device__ __forceinline__
+OnsiteArgs make_onsite(const double dca, const double dcb, const int oi, const int oj,
+                       const int npi, const double *ai, const double *ci,
+                       const int npj, const double *aj, const double *cj,
+                       const int ksh, const int *ecpbas, const int *ecploc, const double *env)
+{
+    OnsiteArgs oa;
+    oa.onsite = (dca < 1e-12 && dcb < 1e-12);
+    oa.oi = oi; oa.oj = oj;
+    oa.npi = npi; oa.npj = npj;
+    oa.ai = ai; oa.ci = ci; oa.aj = aj; oa.cj = cj;
+    oa.ksh = ksh; oa.ecpbas = ecpbas; oa.ecploc = ecploc; oa.env = env;
+    return oa;
+}
+
+__device__
+void type2_rad_all_onsite(double *rad_all, const int LIJ, const int LIC1, const int LJC1,
+                          const OnsiteArgs oa)
+{
+    if (!oa.onsite){
+        return;
+    }
+    for (int p = threadIdx.x; p <= LIJ; p += blockDim.x){
+        double s = 0.0;
+        for (int kbas = oa.ecploc[oa.ksh]; kbas < oa.ecploc[oa.ksh+1]; kbas++){
+            const int npk = oa.ecpbas[kbas*BAS_SLOTS+NPRIM_OF];
+            const int r_order = oa.ecpbas[kbas*BAS_SLOTS+RADI_POWER];
+            const double *ak = oa.env + oa.ecpbas[kbas*BAS_SLOTS+PTR_EXP];
+            const double *ck = oa.env + oa.ecpbas[kbas*BAS_SLOTS+PTR_COEFF];
+            const double half_m1 = 0.5 * (p + r_order + 1);
+            const double g = 0.5 * tgamma(half_m1);
+            for (int kp = 0; kp < npk; kp++){
+                for (int ip = 0; ip < oa.npi; ip++){
+                    const double fi = oa.ci[ip] * pow(-2.0*oa.ai[ip], oa.oi);
+                    for (int jp = 0; jp < oa.npj; jp++){
+                        const double fj = oa.cj[jp] * pow(-2.0*oa.aj[jp], oa.oj);
+                        const double gamma = oa.ai[ip] + oa.aj[jp] + ak[kp];
+                        s += ck[kp] * fi * fj * g * pow(gamma, -half_m1);
+                    }
+                }
+            }
+        }
+        rad_all[p*LIC1*LJC1] = s;
+    }
+    __syncthreads();
 }
 
 __device__

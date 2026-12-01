@@ -19,7 +19,7 @@ void type2_facs_rad(double* facs, const int LIC, const int np, const double rca,
                     const double *ci, const double *ai){
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     const double r = root - rca;
     const double r2 = r*r;
@@ -57,7 +57,7 @@ void type2_facs_rad_01(double *facs0, double *facs1,
                        const double *ci, const double *ai){
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     const double r = root - rca;
     const double r2 = r*r;
@@ -97,7 +97,7 @@ void type2_facs_rad_012(double *facs0, double *facs1, double *facs2,
                         const double *ci, const double *ai){
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     const double r = root - rca;
     const double r2 = r*r;
@@ -439,7 +439,7 @@ void type2_cart(double * __restrict__ gctr,
 
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     for (int p = 0; p <= LI+LJ; p++){
         double *prad = rad_all + p*LIC1*LJC1;
@@ -452,6 +452,8 @@ void type2_cart(double * __restrict__ gctr,
         ur *= root;
     }
     __syncthreads();
+    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1,
+        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     constexpr int nfi = (LI+1) * (LI+2) / 2;
     constexpr int nfj = (LJ+1) * (LJ+2) / 2;
@@ -571,7 +573,7 @@ void type2_cart(double * __restrict__ gctr,
 
     double root = 0.0;
     if (threadIdx.x < NGAUSS){
-        root = r128[threadIdx.x];
+        root = gc_r[threadIdx.x];
     }
     double* rad_all = smem;
     set_shared_memory(rad_all, (LI+LJ+1)*(LI+LC+1)*(LJ+LC+1));
@@ -586,6 +588,8 @@ void type2_cart(double * __restrict__ gctr,
         ur *= root;
     }
     __syncthreads();
+    type2_rad_all_onsite(rad_all, LI+LJ, LI+LC+1, LJ+LC+1,
+        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     const int nfi = (LI+1) * (LI+2) / 2;
     const int nfj = (LJ+1) * (LJ+2) / 2;

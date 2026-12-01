@@ -28,7 +28,7 @@
 #define NF_MAX_LIJ      66    // Up to l=10
 
 // Thread number has to be the same as qudrature points
-#define THREADS        128
+#define THREADS        256
 
 __constant__
 static const int _cart_pow_y[] = {
