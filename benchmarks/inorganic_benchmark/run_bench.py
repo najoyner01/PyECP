@@ -419,10 +419,14 @@ def metadata(args):
 # --------------------------------------------------------------------------- #
 # the runs
 
-def is_unrestricted(mol, args):
-    """UKS or RKS for this Mole. Must depend only on (mol, args) so both devices
-    always agree -- comparing an RKS energy against a UKS one is meaningless."""
-    return args.method == 'uks' or mol.spin != 0
+def is_unrestricted(mol, args, entry=None):
+    """UKS or RKS for this Mole. Must depend only on (mol, args, entry) so both
+    devices always agree -- comparing an RKS energy against a UKS one is
+    meaningless. Antiferromagnetic f-metal + radical-ligand singlets flagged
+    with `unrestricted_singlet=True` run UKS even at 2S == 0."""
+    return (args.method == 'uks'
+            or mol.spin != 0
+            or bool(isinstance(entry, dict) and entry.get('unrestricted_singlet')))
 
 
 def make_auxbasis(mol, args):
@@ -445,7 +449,7 @@ def build_mf(device, mol, xc, args, entry=None):
     Everything set here is a function of (mol, xc, args, entry) only, so the
     two devices are configured identically and neither can inherit state from
     the other."""
-    unrestricted = is_unrestricted(mol, args)
+    unrestricted = is_unrestricted(mol, args, entry)
     if device == 'gpu':
         from gpu4pyscf.dft import rks, uks
         mf = (uks.UKS if unrestricted else rks.RKS)(mol, xc=xc)
@@ -520,10 +524,23 @@ def run_one(device, entry, xc, args, basis):
     for _ in range(max(1, args.repeat)):
         mol = build_mol(entry, basis)
         mf = build_mf(device, mol, xc, args, entry)
+        dm0 = None
+        if isinstance(entry, dict) and entry.get('unrestricted_singlet'):
+            # Break alpha/beta spin symmetry deterministically on the metal
+            # centre so UKS does not stay trapped on the RKS saddle point.
+            dm0 = mf.get_init_guess(mol, mf.init_guess).copy()
+            metal = entry.get('metal')
+            metal_atoms = [ia for ia in range(mol.natm)
+                           if mol.atom_symbol(ia) == metal] or [0]
+            slices = mol.aoslice_by_atom()
+            for ia in metal_atoms:
+                p0, p1 = slices[ia, 2], slices[ia, 3]
+                dm0[0, p0:p1, p0:p1] = dm0[0, p0:p1, p0:p1] * 1.15
+                dm0[1, p0:p1, p0:p1] = dm0[1, p0:p1, p0:p1] * 0.85
         if device == 'gpu':
             sync_gpu()
         t0 = time.perf_counter()
-        e_tot = mf.kernel()
+        e_tot = mf.kernel(dm0=dm0)
         if device == 'gpu':
             sync_gpu()          # kernel() is synchronous, but be explicit
         wall = time.perf_counter() - t0
@@ -535,7 +552,7 @@ def run_one(device, entry, xc, args, basis):
                 'cycles': int(getattr(mf, 'cycles', -1)),
                 'ngrids': int(mf.grids.coords.shape[0]),
             }
-            if is_unrestricted(mol, args):
+            if is_unrestricted(mol, args, entry):
                 # <S^2> and the realized multiplicity say whether the two
                 # devices found the SAME unrestricted solution. Without them a
                 # symmetry-broken GPU/CPU mismatch is indistinguishable from a
@@ -614,9 +631,16 @@ def main(argv=None):
     if not entries:
         sys.exit(f'no systems matched --only {args.only}')
 
-    # UKS for anything with spin != 0, or for everything under --method uks.
-    unrestricted = {entry_key(e): (args.method == 'uks' or entry_spin(e) != 0)
-                    for e in entries}
+    # UKS for anything with spin != 0, open-shell broken-symmetry singlets,
+    # or for everything under --method uks.
+    unrestricted = {
+        entry_key(e): (
+            args.method == 'uks'
+            or entry_spin(e) != 0
+            or bool(isinstance(e, dict) and e.get('unrestricted_singlet'))
+        )
+        for e in entries
+    }
     n_open = sum(1 for e in entries if entry_spin(e) != 0)
 
     # Basis is the OUTER loop: the whole set finishes at one rung before the

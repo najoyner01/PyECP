@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark/run_bench.py", line 689, in <module>
+  File "/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark/run_bench.py", line 677, in main
+  File "/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark/run_bench.py", line 207, in append
+FileNotFoundError: [Errno 2] No such file or directory: '/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark/results_microsoft_cpu_s3of6.jsonl'
+srun: error: nid002784: task 0: Exited with exit code 1
+srun: Terminating StepId=59985770.0

@@ -53,18 +53,25 @@ DATA = os.path.join(HERE, 'lanl_benchmark.json')
 # lanthanides ([Ar]3d10 replaced), 60 for the actinides ([Kr]4d10 4f14).
 # Scalar relativity is folded into the pseudopotential.
 STUTTGART = 'stuttgart-rsc'
+FALLBACK_F_BASIS = 'crenbl'
 
-LANTHANIDES = ('Ce', 'Pr', 'Nd', 'Sm', 'Eu', 'Tb', 'Ho', 'Er')
-ACTINIDES = ('Th', 'U', 'Np', 'Pu', 'Am', 'Cm')
+LANTHANIDES = (
+    'La', 'Ce', 'Pr', 'Nd', 'Pm', 'Sm', 'Eu', 'Gd',
+    'Tb', 'Dy', 'Ho', 'Er', 'Tm', 'Yb', 'Lu',
+)
+ACTINIDES = (
+    'Ac', 'Th', 'Pa', 'U', 'Np', 'Pu', 'Am', 'Cm',
+    'Bk', 'Cf', 'Es', 'Fm', 'Md', 'No', 'Lr',
+)
 F_BLOCK = frozenset(LANTHANIDES + ACTINIDES)
 
-# Notes text -> convergence aids. 31 of the 39 rows are flagged in the
-# spreadsheet as hard to converge; plain DIIS from a minao guess will not get
-# an open-shell f element there. These are applied IDENTICALLY on both devices
-# -- they change how hard the SCF is driven, never what is being compared.
+# Notes text -> convergence aids. Hard open-shell / redox-ambiguous rows get
+# level_shift + damping + raised cycle cap; plain DIIS from a minao guess will
+# not get an open-shell f element there. These are applied IDENTICALLY on both
+# devices -- they change how hard the SCF is driven, never what is being compared.
 CONV_AIDS = {'level_shift': 0.2, 'damp': 0.3, 'max_cycle': 200}
 
-_HARD_SCF_MARKERS = ('struggle', 'struggles')
+_HARD_SCF_MARKERS = ('struggle', 'struggles', 'wrong metal oxidation')
 
 
 def load_rows(path=DATA):
@@ -107,6 +114,14 @@ def _entry(index, row):
         'ligand_class': row['LigandClass'],
         'calc_type': row['Calc_Type'],
         'notes': row.get('Notes') or '',
+        # Antiferromagnetically coupled f-metal + radical-ligand singlets
+        # (e.g. r19 Am(III)-semiquinone, r21 Ce(III)-semiquinone) require UKS
+        # with broken-symmetry initial guess even though 2S == 0.
+        'unrestricted_singlet': (
+            row['SpinPolarization'] == 0
+            and ('unrestricted singlet' in (row.get('Notes') or '').lower()
+                 or row.get('LigandClass') == 'Radical')
+        ),
     }
 
 
@@ -125,10 +140,28 @@ def elements(entry):
     return sorted({sym for sym, _ in entry['atoms']})
 
 
+def _f_block_basis_and_ecp(el, ligand_basis):
+    """Select small-core ECP + valence basis for an f-block element.
+
+    Ce-Yb and Ac-Lr use Stuttgart-Koeln RSC (`stuttgart-rsc`); La is covered
+    directly by def2 (falling back to CRENBL), and Lu falls back to CRENBL
+    since PySCF's bundled `stuttgart_rsc.dat` omits La and Lu.
+    """
+    from pyscf import gto
+
+    for candidate in (STUTTGART, ligand_basis, FALLBACK_F_BASIS):
+        try:
+            if gto.basis.load(candidate, el) and gto.basis.load_ecp(candidate, el):
+                return candidate
+        except Exception:
+            continue
+    raise ValueError(f'No ECP + orbital basis found for f-block element {el}')
+
+
 def basis_for(entry, basis):
-    """Per-element orbital basis: Stuttgart RSC on the f-block metal, the
-    requested def2 set on everything else."""
-    return {el: (STUTTGART if el in F_BLOCK else basis)
+    """Per-element orbital basis: Stuttgart RSC on the f-block metal (with
+    def2/CRENBL fallback for La/Lu), the requested def2 set on everything else."""
+    return {el: (_f_block_basis_and_ecp(el, basis) if el in F_BLOCK else basis)
             for el in elements(entry)}
 
 
@@ -142,7 +175,7 @@ def ecp_for(entry, basis):
     ecp = {}
     for el in elements(entry):
         if el in F_BLOCK:
-            ecp[el] = STUTTGART
+            ecp[el] = _f_block_basis_and_ecp(el, basis)
             continue
         try:
             if gto.basis.load_ecp(basis, el):

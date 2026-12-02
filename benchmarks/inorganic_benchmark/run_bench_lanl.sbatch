@@ -1,5 +1,5 @@
 #!/bin/bash -l
-#SBATCH -A m4884_g
+#SBATCH -A nstaff
 #SBATCH -C gpu
 #SBATCH -q regular
 #SBATCH -N 1
@@ -7,12 +7,13 @@
 #SBATCH -c 128
 #SBATCH -G 1
 #SBATCH --exclusive
-#SBATCH -t 12:00:00
+#SBATCH -t 18:00:00
 #SBATCH -J lanl_fblock
 #SBATCH -o logs/lanl_fblock_%j.out
 #SBATCH -e logs/lanl_fblock_%j.err
 
-# LANL f-element benchmark, GPU vs CPU.
+# LANL f-element benchmark, GPU vs CPU -- v2 engine (adaptive K decontraction +
+# h1e cache, see docs/V2_REVISION_PLAN.md and commit 9f8e54755).
 #
 #   mkdir -p logs && sbatch benchmarks/inorganic_benchmark/run_bench_lanl.sbatch
 #
@@ -25,6 +26,11 @@
 # basis, because PySCF's def2 sets stop before the f block and cover neither
 # the eight lanthanides nor the six actinides in this set. Iodine keeps its
 # def2 ECP.
+#
+# FUNCTIONALS. pbe, b3lyp and pbe0 -- one GGA plus both global hybrids, up from
+# this set's own default of pbe/b3lyp (see LANL_FUNCTIONALS in run_bench.py),
+# to confirm single-point functionality across the whole requested set before
+# moving on to full geometry optimizations.
 #
 # DENSITY FITTING is on (the default for this set). Direct SCF at 3747 AO is
 # not tractable on the CPU side. The def2 auxiliary sets also omit the
@@ -41,9 +47,10 @@
 # not because that is all the node has.
 #
 # Longer wall clock than either def2 job: these are 100x the AO count of the
-# 36-element sets, most are unrestricted, and 31 of the 39 rows are flagged in
-# the source spreadsheet as hard to converge (those get a level shift, damping
-# and a raised cycle cap, applied identically on both devices).
+# 36-element sets, most are unrestricted, 31 of the 39 rows are flagged in the
+# source spreadsheet as hard to converge (those get a level shift, damping and
+# a raised cycle cap, applied identically on both devices), and this run adds
+# a third functional on top of the set's own pbe/b3lyp default.
 #
 # Resubmitting is safe: --resume skips (system, functional, basis, device,
 # method) tuples already recorded, so a job killed at the wall clock loses
@@ -58,9 +65,26 @@
 
 set -euo pipefail
 
-REPO=/global/u1/n/najoyner/lbl_pyscf
+# Resolve the repo from the submit directory rather than hardcoding it.
+# Slurm copies this script to a spool dir, so $BASH_SOURCE is useless here;
+# SLURM_SUBMIT_DIR is the directory sbatch was invoked from, which the header
+# above already requires to be the repo root. Hardcoding the path meant a
+# renamed checkout sourced a stale env.sh and benchmarked the wrong tree --
+# job 59175582 is the cautionary tale (see run_bench_tm.sbatch).
+if [[ -n "${SLURM_SUBMIT_DIR:-}" ]]; then
+    REPO="$(cd "$SLURM_SUBMIT_DIR" && pwd)"
+else
+    REPO="$PWD"
+fi
+if [[ ! -f "$REPO/env.sh" ]]; then
+    echo "error: no env.sh in '$REPO'." >&2
+    echo "Submit from the repo root: cd <repo> && sbatch benchmarks/inorganic_benchmark/run_bench_lanl.sbatch" >&2
+    exit 1
+fi
 source "$REPO/env.sh"
 cd "$REPO"
+
+echo "REPO=$REPO"
 
 # env.sh sets OMP_NUM_THREADS=8; the benchmark's comparison point is 16 threads.
 export OMP_NUM_THREADS=16
@@ -71,6 +95,7 @@ python -c "import cupy; print('cupy', cupy.__version__, 'cc', cupy.cuda.Device(0
 srun -n 1 --gpus-per-task=1 python benchmarks/inorganic_benchmark/run_bench.py \
     --systems lanl \
     --basis def2-tzvp \
+    --functionals pbe b3lyp pbe0 \
     --cpu-threads 16 \
     --grid 75 302 \
     --conv-tol 1e-8 \

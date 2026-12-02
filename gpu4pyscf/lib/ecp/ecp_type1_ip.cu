@@ -188,7 +188,7 @@ void type1_cart_kernel(double *gctr,
             __syncthreads();
 
             const double eij = exp(-ai_prim*r2ca - aj_prim*r2cb);
-            const double eaij = eij * pow(-2.0*ai_prim, orderi) * pow(-2.0*aj_prim, orderj);
+            const double eaij = eij * deriv_prefac_t<orderi>(ai_prim) * deriv_prefac_t<orderj>(aj_prim);
             const double ceij = eaij * ci[ip] * cj[jp];
             type1_rad_ang(rad_ang, LI+LJ, rij, rad_all, fac*ceij);
             __syncthreads();

@@ -1,0 +1,132 @@
+# cpubig task table, written 2026-11-09T09:55:01-0800 by make_cpubig_tasks.py
+# 104 tasks, 363 CPU points over 64 systems > 1000 AO, est. 818 node-h total
+# cost fit pure  : t/cycle = 3.182e-07 * nao^2.795  (n=131, max resid x1.74)
+# cost fit hybrid: t/cycle = 2.303e-07 * nao^2.862  (n=139, max resid x1.71)
+# cycles proxy: GPU plain cycle count of the same point; split above 12 h est.
+# DEFERRED (21 points, GPU plain did not converge -> cannot pair; not run here):
+#   rev_xx11193     1059 svwn    GPU plain NOT converged at 100 cyc
+#   FeBF4           1145 svwn    GPU plain NOT converged at 100 cyc
+#   FeBF4           1145 pbe     GPU plain NOT converged at 100 cyc
+#   FeBF4           1145 tpss    GPU plain NOT converged at 100 cyc
+#   FeBF4           1145 m06-2x  GPU plain NOT converged at 100 cyc
+#   rev_xx11136     1795 svwn    GPU plain NOT converged at 100 cyc
+#   rev_xx11136     1795 pbe     GPU plain NOT converged at 100 cyc
+#   rev_xx11136     1795 tpss    GPU plain NOT converged at 100 cyc
+#   porphy          1949 svwn    GPU plain NOT converged at 100 cyc
+#   porphy          1949 pbe     GPU plain NOT converged at 100 cyc
+#   porphy          1949 tpss    GPU plain NOT converged at 100 cyc
+#   porphy          1949 pbe0    GPU plain NOT converged at 100 cyc
+#   porphy          1949 m06-2x  GPU plain NOT converged at 100 cyc
+#   rev_xx11135     2203 svwn    GPU plain NOT converged at 100 cyc
+#   rev_xx11135     2203 pbe     GPU plain NOT converged at 100 cyc
+#   pp5             2427 svwn    GPU plain NOT converged at 100 cyc
+#   pp5             2427 pbe     GPU plain NOT converged at 100 cyc
+#   pp5             2427 tpss    GPU plain NOT converged at 100 cyc
+#   pp5             2427 b3lyp   GPU plain NOT converged at 100 cyc
+#   pp5             2427 pbe0    GPU plain NOT converged at 100 cyc
+#   Sc2SC76         2483 tpss    GPU plain NOT converged at 100 cyc
+# columns: task uid nao natm functionals(csv) gpu_cycles(csv) est_h wall
+1	pp5	2427	128	m06-2x	70	21.9	48:00:00
+2	Sc2SC76	2483	79	pbe	79	21.5	48:00:00
+3	porphy	1949	85	b3lyp	97	16.2	48:00:00
+4	rev_xx11145	2480	141	svwn,pbe	22,22	12.0	24:00:00
+5	wilkinsoncat	2225	107	tpss,b3lyp	30,24	11.9	24:00:00
+6	Sc2SC76	2483	79	b3lyp	35	11.7	24:00:00
+7	rev_xx1114	1959	86	svwn,pbe,tpss,b3lyp	20,20,20,18	11.5	24:00:00
+8	rev_xx11135	2203	118	b3lyp	48	11.4	24:00:00
+9	Sc2SC76	2483	79	pbe0	34	11.4	24:00:00
+10	rev_xx11116	1741	72	svwn,pbe,tpss,b3lyp,pbe0	22,23,23,20,17	11.4	24:00:00
+11	rev_xx1112	2022	120	b3lyp,pbe0,m06-2x	20,20,20	11.1	24:00:00
+12	dipt2	1798	80	svwn,pbe,tpss,b3lyp	28,24,23,21	11.1	24:00:00
+13	suzukicat	2005	114	tpss,b3lyp,pbe0	31,17,17	10.8	24:00:00
+14	rev_xx11124	1986	113	svwn,pbe,tpss,b3lyp	19,18,18,15	10.7	24:00:00
+15	rev_xx11171	1531	81	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	28,25,25,20,21,20	10.6	24:00:00
+16	rev_xx11179	1952	101	svwn,pbe,tpss,b3lyp	20,19,19,15	10.6	24:00:00
+17	rev_xx11152	1638	81	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	21,21,20,17,17,17	10.5	24:00:00
+18	rev_xx11127	1569	84	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	23,21,21,21,20,20	10.4	24:00:00
+19	rev_xx1115	2272	143	pbe0,m06-2x	25,15	10.4	24:00:00
+20	rev_xx11120	1937	113	svwn,pbe,tpss,b3lyp	20,19,19,15	10.4	24:00:00
+21	rev_xx1112	2022	120	svwn,pbe,tpss	22,23,22	10.3	24:00:00
+22	rev_xx11108	1694	83	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	19,19,18,15,15,15	10.3	24:00:00
+23	wilkinsoncat	2225	107	svwn,pbe	26,25	10.2	24:00:00
+24	rev_xx1111	2055	115	pbe0,m06-2x	32,20	10.1	24:00:00
+25	rev_xx11135	2203	118	pbe0	42	10.0	24:00:00
+26	rev_xx11125	1741	93	svwn,pbe,tpss,b3lyp	25,23,25,21	9.9	24:00:00
+27	rev_xx111	1538	83	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	21,22,24,21,21,18	9.9	24:00:00
+28	rev_xx1117	2356	111	svwn,pbe	20,21	9.7	24:00:00
+29	rev_xx1115	2272	143	svwn,pbe	24,21	9.6	24:00:00
+30	FL172	1419	59	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	28,33,27,22,22,22	9.5	24:00:00
+31	rev_xx11100	1535	69	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	24,24,22,17,18,17	9.4	24:00:00
+32	rev_xx1117	2356	111	tpss,b3lyp	20,16	9.3	24:00:00
+33	rev_xx1110	1867	116	b3lyp,pbe0,m06-2x	24,21,18	9.3	24:00:00
+34	rev_xx11135	2203	118	tpss	47	9.2	24:00:00
+35	rev_xx1110	1867	116	svwn,pbe,tpss	27,24,23	9.1	24:00:00
+36	wilkinsoncat	2225	107	pbe0,m06-2x	19,18	9.0	24:00:00
+37	rev_xx11135	2203	118	m06-2x	38	9.0	24:00:00
+38	Sc2SC76	2483	79	svwn	33	9.0	24:00:00
+39	rev_xx11173	1613	82	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	19,19,18,14,15,15	8.9	24:00:00
+40	rev_xx11182	1385	73	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	27,27,26,24,23,23	8.7	24:00:00
+41	rev_xx11136	1795	100	b3lyp	65	8.6	24:00:00
+42	rev_xx11165	1621	76	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	18,18,16,14,14,14	8.4	24:00:00
+43	rev_xx1117	2356	111	pbe0,m06-2x	15,14	8.3	24:00:00
+44	rev_xx11148	1501	81	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	22,22,19,18,17,17	8.3	24:00:00
+45	rev_xx11160	2767	138	b3lyp	18	8.2	24:00:00
+46	rev_xx11160	2767	138	m06-2x	18	8.2	24:00:00
+47	rev_xx1111	2055	115	b3lyp	42	8.2	24:00:00
+48	rev_xx11104	1497	72	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	20,21,21,17,17,16	8.0	24:00:00
+49	diPt	1414	64	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	23,23,25,20,20,19	7.9	24:00:00
+50	rev_xx11193	1059	37	pbe,tpss,b3lyp,pbe0,m06-2x	93,48,43,35,71	7.9	24:00:00
+51	rev_xx11155	1482	83	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	21,21,21,18,17,15	7.9	24:00:00
+52	suzukicat	2005	114	svwn,pbe	27,25	7.8	24:00:00
+53	rev_xx11160	2767	138	svwn	21	7.8	24:00:00
+54	rev_xx11160	2767	138	pbe0	17	7.7	24:00:00
+55	rev_xx11142	1484	71	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	20,20,19,17,16,17	7.6	24:00:00
+56	rev_xx1119	1361	67	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	29,25,25,22,20,18	7.6	24:00:00
+57	rev_xx1116	1341	71	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	26,25,22,21,30,19	7.6	24:00:00
+58	rev_xx1111	2055	115	pbe	47	7.6	24:00:00
+59	rev_xx1115	2272	143	b3lyp	29	7.5	24:00:00
+60	rev_xx11160	2767	138	pbe	20	7.4	24:00:00
+61	rev_xx11160	2767	138	tpss	20	7.4	24:00:00
+62	Sc2SC76	2483	79	m06-2x	22	7.4	24:00:00
+63	rev_xx1111	2055	115	svwn	45	7.2	24:00:00
+64	rev_xx11136	1795	100	pbe0	53	7.0	24:00:00
+65	rev_xx11113	1530	85	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	16,16,15,14,14,16	7.0	24:00:00
+66	rev_xx11136	1795	100	m06-2x	51	6.7	24:00:00
+67	rev_xx11145	2480	141	b3lyp	20	6.7	24:00:00
+68	rev_xx11151	1427	74	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	20,20,16,15,15,17	6.5	24:00:00
+69	rev_xx11145	2480	141	pbe0	19	6.3	24:00:00
+70	rev_xx11185	1376	80	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	20,21,19,17,17,17	6.3	24:00:00
+71	rev_xx11170	1349	64	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	23,22,20,17,17,16	6.1	24:00:00
+72	rev_xx11145	2480	141	m06-2x	18	6.0	24:00:00
+73	rev_xx11145	2480	141	tpss	22	6.0	24:00:00
+74	rev_xx11179	1952	101	pbe0,m06-2x	16,18	5.7	24:00:00
+75	rev_xx1114	1959	86	pbe0,m06-2x	17,16	5.6	24:00:00
+76	rev_xx1111	2055	115	tpss	34	5.5	24:00:00
+77	dipt2	1798	80	pbe0,m06-2x	21,20	5.4	24:00:00
+78	rev_xx1113	1233	73	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	22,26,21,18,29,14	5.4	24:00:00
+79	rev_xx11195	1330	66	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	20,20,19,15,15,15	5.3	24:00:00
+80	rev_xx11124	1986	113	pbe0,m06-2x	15,15	5.3	24:00:00
+81	rev_xx11174	1315	73	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	19,19,19,16,16,16	5.2	24:00:00
+82	rev_xx11125	1741	93	pbe0,m06-2x	21,22	5.2	24:00:00
+83	rev_xx11120	1937	113	pbe0,m06-2x	15,15	4.9	12:00:00
+84	rev_xx11149	1036	62	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	49,53,20,26,25,21	4.9	12:00:00
+85	rev_xx11169	1213	55	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	24,24,22,17,18,17	4.8	12:00:00
+86	rev_xx11114	1255	65	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	21,20,20,17,15,17	4.8	12:00:00
+87	rev_xx1115	2272	143	tpss	22	4.7	12:00:00
+88	FeBF4	1145	51	b3lyp,pbe0	65,63	4.7	12:00:00
+89	rev_xx11168	1162	58	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	24,24,25,19,19,20	4.6	12:00:00
+90	rev_xx11106	1197	63	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	22,21,20,18,17,18	4.4	12:00:00
+91	rev_xx11162	1114	52	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	34,23,30,20,18,18	4.4	12:00:00
+92	rev_xx11107	1209	72	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	21,21,21,15,15,17	4.3	12:00:00
+93	rev_xx11143	1113	54	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	28,23,23,19,20,20	4.1	12:00:00
+94	rev_xx11186	1002	47	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	29,29,72,16,16,19	4.1	12:00:00
+95	rev_xx11140	1245	55	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	18,18,16,14,14,14	4.0	12:00:00
+96	rev_xx11189	1046	45	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	29,34,36,18,17,18	3.9	12:00:00
+97	rev_xx11150	1195	54	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	17,17,18,16,15,16	3.8	12:00:00
+98	rev_xx11176	1065	51	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	21,21,19,17,18,18	3.1	12:00:00
+99	suzukicat	2005	114	m06-2x	17	3.1	12:00:00
+100	rev_xx11190	1090	49	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	20,19,18,16,16,16	3.1	12:00:00
+101	rev_xx11199	1002	51	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	22,22,25,19,18,18	2.9	12:00:00
+102	rev_xx11123	1045	56	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	21,21,18,16,17,15	2.8	12:00:00
+103	rev_xx11132	1070	53	svwn,pbe,tpss,b3lyp,pbe0,m06-2x	17,16,16,14,14,14	2.5	12:00:00
+104	rev_xx11116	1741	72	m06-2x	20	2.4	12:00:00

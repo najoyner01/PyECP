@@ -42,28 +42,99 @@ Cartesian<(l+1)*(l+2)/2> ang_nuc_l(double rx, double ry, double rz){
 }
 */
 
-__device__
+static_assert(THREADS == NGAUSS, "THREADS must match NGAUSS (256)");
+
+template <int order>
+__device__ __forceinline__
+double deriv_prefac_t(const double a){
+    if constexpr (order == 0){
+        return 1.0;
+    } else if constexpr (order == 1){
+        return -2.0 * a;
+    } else if constexpr (order == 2){
+        return 4.0 * a * a;
+    } else {
+        double p = 1.0;
+        for (int k = 0; k < order; k++){
+            p *= (-2.0 * a);
+        }
+        return p;
+    }
+}
+
+__device__ __forceinline__
+double deriv_prefac_rt(const double a, const int order){
+    if (order == 0){
+        return 1.0;
+    } else if (order == 1){
+        return -2.0 * a;
+    } else if (order == 2){
+        return 4.0 * a * a;
+    }
+    double p = 1.0;
+    for (int k = 0; k < order; k++){
+        p *= (-2.0 * a);
+    }
+    return p;
+}
+
+__device__ __forceinline__
+double int_pow_rad(const double r, const int n){
+    if (n == 2) return r * r;
+    if (n == 1) return r;
+    if (n == 0) return 1.0;
+    if (n > 2){
+        double p = r * r;
+        for (int k = 2; k < n; k++){
+            p *= r;
+        }
+        return p;
+    }
+    double inv_r = 1.0 / r;
+    double p = inv_r;
+    for (int k = 1; k < -n; k++){
+        p *= inv_r;
+    }
+    return p;
+}
+
+// Fast closed-form 0.5 * Gamma(m1 / 2) * gamma^(-m1 / 2) for integer m1 >= 1,
+// avoiding heavy IEEE pow() and tgamma() device subroutine calls (and their
+// ABI stack frames).
+__device__ __forceinline__
+double half_gamma_inv_pow(const int m1, const double gamma){
+    constexpr double SQRT_PI = 1.7724538509055160273;
+    const double inv_g = 1.0 / gamma;
+    const int n = m1 >> 1;
+    double p_inv = 1.0;
+    for (int t = 0; t < n; t++){
+        p_inv *= inv_g;
+    }
+    if ((m1 & 1) == 0){
+        return 0.5 * _factorial[n - 1] * p_inv;
+    } else {
+        return ldexp(SQRT_PI * factorial2(2 * n - 1), -(n + 1)) * p_inv * rsqrt(gamma);
+    }
+}
+
+__device__ __forceinline__
 double rad_part(const int ish, const int *ecpbas, const double *env){
+    if (threadIdx.x >= NGAUSS){
+        return 0.0;
+    }
     const int npk = ecpbas[ish*BAS_SLOTS+NPRIM_OF];
     const int r_order = ecpbas[ish*BAS_SLOTS+RADI_POWER];
     const int exp_ptr = ecpbas[ish*BAS_SLOTS+PTR_EXP];
     const int coeff_ptr = ecpbas[ish*BAS_SLOTS+PTR_COEFF];
 
+    const double r = gc_r[threadIdx.x];
     double u1 = 0.0;
-    double r = 0.0;
-    if (threadIdx.x < NGAUSS){
-        r = gc_r[threadIdx.x];
-    }
     for (int kp = 0; kp < npk; kp++){
         const double ak = env[exp_ptr+kp];
         const double ck = env[coeff_ptr+kp];
         u1 += ck * exp(-ak * r * r);
     }
-    double w = 0.0;
-    if (threadIdx.x < NGAUSS){
-        w = gc_w[threadIdx.x];
-    }
-    return u1 * pow(r, r_order) * w;
+    return u1 * int_pow_rad(r, r_order) * gc_w[threadIdx.x];
 }
 
 /*
@@ -77,13 +148,8 @@ double rad_part(const int ish, const int *ecpbas, const double *env){
  *                    * Gamma((m+1)/2) / (2 gamma^((m+1)/2)),
  *   m = p + n_k,  gamma = a_ip + a_jp + a_k .
  *
- * oi/oj are the derivative orders folded into radi/radj by type2_facs_rad*
- * (the (-2a)^order prefactor). The quadrature path keeps ~1e-9..1e-6
- * relative accuracy on steep core-like s primitives (a ~ 1e4..1e5), which the
- * (2a)^2 weighting of the second derivatives turns into 1e-5..1e-4 absolute
- * Hessian errors; the closed form removes that for the dominant one-centre
- * terms. Must be called after the quadrature pass has been reduced into
- * rad_all (it overwrites the [p,0,0] entries) and ends with __syncthreads().
+ * Called directly in place of the 256-point Bessel quadrature whenever
+ * oa.onsite is true (after rad_all has been zeroed). Ends with __syncthreads().
  */
 struct OnsiteArgs {
     bool onsite;
@@ -119,20 +185,20 @@ void type2_rad_all_onsite(double *rad_all, const int LIJ, const int LIC1, const 
     }
     for (int p = threadIdx.x; p <= LIJ; p += blockDim.x){
         double s = 0.0;
-        for (int kbas = oa.ecploc[oa.ksh]; kbas < oa.ecploc[oa.ksh+1]; kbas++){
-            const int npk = oa.ecpbas[kbas*BAS_SLOTS+NPRIM_OF];
-            const int r_order = oa.ecpbas[kbas*BAS_SLOTS+RADI_POWER];
-            const double *ak = oa.env + oa.ecpbas[kbas*BAS_SLOTS+PTR_EXP];
-            const double *ck = oa.env + oa.ecpbas[kbas*BAS_SLOTS+PTR_COEFF];
-            const double half_m1 = 0.5 * (p + r_order + 1);
-            const double g = 0.5 * tgamma(half_m1);
-            for (int kp = 0; kp < npk; kp++){
-                for (int ip = 0; ip < oa.npi; ip++){
-                    const double fi = oa.ci[ip] * pow(-2.0*oa.ai[ip], oa.oi);
-                    for (int jp = 0; jp < oa.npj; jp++){
-                        const double fj = oa.cj[jp] * pow(-2.0*oa.aj[jp], oa.oj);
-                        const double gamma = oa.ai[ip] + oa.aj[jp] + ak[kp];
-                        s += ck[kp] * fi * fj * g * pow(gamma, -half_m1);
+        for (int ip = 0; ip < oa.npi; ip++){
+            const double ai_p = oa.ai[ip];
+            const double fi = oa.ci[ip] * deriv_prefac_rt(ai_p, oa.oi);
+            for (int jp = 0; jp < oa.npj; jp++){
+                const double aj_p = oa.aj[jp];
+                const double fij = fi * oa.cj[jp] * deriv_prefac_rt(aj_p, oa.oj);
+                const double aij = ai_p + aj_p;
+                for (int kbas = oa.ecploc[oa.ksh]; kbas < oa.ecploc[oa.ksh+1]; kbas++){
+                    const int npk = oa.ecpbas[kbas*BAS_SLOTS+NPRIM_OF];
+                    const int m1 = p + oa.ecpbas[kbas*BAS_SLOTS+RADI_POWER] + 1;
+                    const double *ak = oa.env + oa.ecpbas[kbas*BAS_SLOTS+PTR_EXP];
+                    const double *ck = oa.env + oa.ecpbas[kbas*BAS_SLOTS+PTR_COEFF];
+                    for (int kp = 0; kp < npk; kp++){
+                        s += ck[kp] * fij * half_gamma_inv_pow(m1, aij + ak[kp]);
                     }
                 }
             }
@@ -194,6 +260,7 @@ void cache_fac(double *fx, double *ri){
 
 __device__ __forceinline__
 double warp_reduce_sum(double val) {
+    __syncwarp();
     #pragma unroll
     for (int offset = 16; offset > 0; offset >>= 1) {
         val += __shfl_down_sync(0xffffffffu, val, offset);

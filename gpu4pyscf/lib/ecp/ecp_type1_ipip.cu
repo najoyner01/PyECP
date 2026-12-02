@@ -76,6 +76,7 @@ void type1_cart_ipipv(double *gctr,
         }
         __syncthreads();
         _li_down(buf, buf1, LI-1, LJ);
+        __syncthreads();
         if (LI > 1){
             type1_cart_kernel<0,0>(
                 buf1, LI-2, LJ,

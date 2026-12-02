@@ -1,0 +1,102 @@
+# gpu4pyscf toolchain image for NERSC Perlmutter / podman-hpc.
+#
+# Ships the CUDA toolchain + the Python stack. The repo itself is NOT baked in:
+# mount the checkout at runtime and set PYTHONPATH, so pure-Python edits stay
+# live without an image rebuild. See the build/run recipe at the bottom.
+#
+#   podman-hpc build -t lbl_pyscf_v2:dev -f dockerfiles/perlmutter/Containerfile .
+#   podman-hpc migrate lbl_pyscf_v2:dev
+#
+# CUDA 13.2 matches the Perlmutter driver (580.178.04 / CUDA 13.2) and the
+# cupy-cuda13x wheel below. nvcc >= 13.1 also sidesteps the Blackwell miscompile
+# that lib/ecp/CMakeLists.txt otherwise works around by disabling optimization.
+FROM nvidia/cuda:13.2.1-devel-ubuntu24.04
+
+# gfortran: lib/CMakeLists.txt declares project(... Fortran).
+# git: the cutlass ExternalProject is cloned at cmake-configure time.
+# libopenblas-dev: PySCF's CPU-side linear algebra.
+RUN apt-get update -y && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        git \
+        gfortran \
+        libopenblas-dev \
+        python3-dev \
+        python3-pip \
+        python3-setuptools \
+        python3-wheel && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+
+# Ubuntu 24.04 marks its python as externally managed; we want a plain
+# system-wide install, not a nested venv inside the image.
+RUN pip3 config set global.break-system-packages true
+
+# cmake from pip, not apt: lib/CMakeLists.txt needs >= 3.19 (cutlass).
+RUN pip3 install --no-cache-dir cmake ninja
+
+# The CUDA 13 stack as actually installed in the repo venv. NOTE: this
+# deliberately diverges from the repo's requirements.txt, which still pins the
+# older CUDA 12 combination (cupy-cuda12x==13.4.1 / cutensor-cu12==2.2.0).
+#
+# gpu4pyscf-libxc-cuda12x is correct despite the cuda12x name: it ships a
+# host-side libxc.so into site-packages/gpu4pyscf/lib/deps/lib/, which is where
+# gpu4pyscf/dft/libxc.py searches. This is why we build with -DBUILD_LIBXC=OFF.
+RUN pip3 install --no-cache-dir \
+        cupy-cuda13x==14.2.0 \
+        cutensor-cu13==2.7.0 \
+        pyscf==2.13.0 \
+        gpu4pyscf-libxc-cuda12x==0.8.1 \
+        pyscf-dispersion==1.5.0 \
+        geometric==1.1 \
+        basis-set-exchange==0.11 \
+        numpy==2.2.6 \
+        scipy==1.18.1 \
+        h5py==3.16.0 \
+        packaging
+
+# Benchmark reporting (benchmarks/inorganic_benchmark/make_figures.py) and tests.
+RUN pip3 install --no-cache-dir \
+        matplotlib==3.11.2 \
+        pytest==9.1.1 \
+        pytest-benchmark==5.3.0
+
+# env.sh's runtime settings, as image defaults. OMP_NUM_THREADS is the
+# conservative value from env.sh; run_bench.sbatch overrides it to 16 and must
+# pass that through explicitly (-e OMP_NUM_THREADS=16).
+ENV CUDA_HOME=/usr/local/cuda \
+    PATH=/usr/local/cuda/bin:$PATH \
+    LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH \
+    CUPY_ACCELERATORS=cub,cutensor \
+    OMP_NUM_THREADS=8
+
+# A100 only. The CMake default is "70-real;80-real;90-real", which roughly
+# triples build time for architectures Perlmutter does not have.
+ENV CUDA_ARCHITECTURES=80-real
+
+WORKDIR /workspace
+
+# ---------------------------------------------------------------------------
+# Build the CUDA extensions (run once, inside the container, into the mounted
+# checkout -- the .so files land in gpu4pyscf/lib/ and are gitignored):
+#
+#   podman-hpc run --rm --gpu --home -w $REPO lbl_pyscf_v2:dev \
+#     bash -c 'cmake -S gpu4pyscf/lib -B build/temp.gpu4pyscf \
+#                -DCUDA_ARCHITECTURES=80-real -DBUILD_LIBXC=OFF && \
+#              cmake --build build/temp.gpu4pyscf -j 16'
+#
+# The .so files currently in the checkout were built against the NERSC
+# cudatoolkit module, not this image -- rebuild before trusting a container run.
+#
+# Run (inside an sbatch script, replacing `source env.sh` + bare srun):
+#
+#   srun -n 1 --gpus-per-task=1 podman-hpc run --rm --gpu --home \
+#     -e PYTHONPATH=$REPO -w $REPO lbl_pyscf_v2:dev \
+#     python3 examples/ecp_i2_dft.py --cpu
+#
+# To bake the repo in instead (reproducible, no live edits), add:
+#   COPY . /opt/lbl_pyscf_v2
+#   RUN cd /opt/lbl_pyscf_v2 && cmake -S gpu4pyscf/lib -B build/temp.gpu4pyscf \
+#         -DCUDA_ARCHITECTURES=80-real -DBUILD_LIBXC=OFF && \
+#       cmake --build build/temp.gpu4pyscf -j 16
+#   ENV PYTHONPATH=/opt/lbl_pyscf_v2
+# ---------------------------------------------------------------------------

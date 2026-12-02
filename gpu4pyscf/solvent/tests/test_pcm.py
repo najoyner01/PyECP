@@ -333,6 +333,31 @@ H    0.000000   -0.935307   -1.082500
         assert abs(test_energy - ref_energy) < 1e-9
         assert numpy.max(numpy.abs(test_gradient - ref_gradient)) < 2e-6
 
+    def test_f_element_radii_not_unknown_placeholder(self):
+        from pyscf.data import radii
+        placeholder = radii.VDW[0]
+        # Every lanthanide (57-71) and actinide (89-103) must have a physical
+        # radius rather than pyscf's 1.999999 A `unknown` placeholder, while U
+        # (92) retains Bondi's 1.86 A value.
+        for z in list(range(57, 72)) + list(range(89, 104)):
+            assert not numpy.isclose(pcm.modified_Bondi[z], placeholder), z
+        assert numpy.isclose(pcm.modified_Bondi[92], radii.VDW[92])
+        assert numpy.isclose(pcm.modified_Bondi[64], radii.UFF[64])  # Gd
+        assert numpy.isclose(pcm.modified_Bondi[96], radii.UFF[96])  # Cm
+
+        m_f = gto.M(verbose=0, output='/dev/null',
+                    atom='Gd 0 0 0; Cl 0 0 2.48; Cl 2.15 0 -1.24; Cl -2.15 0 -1.24',
+                    basis={'Gd': 'stuttgart-rsc', 'Cl': 'def2-svp'},
+                    ecp={'Gd': 'stuttgart-rsc'}, spin=7)
+        try:
+            cm = pcm.PCM(m_f)
+            cm.lebedev_order = 7
+            cm.build()
+            expected_gd_r = cm.vdw_scale * radii.UFF[64] + cm.r_probe
+            assert numpy.isclose(float(cm.radii_table[64]), expected_gd_r)
+        finally:
+            m_f.stdout.close()
+
 if __name__ == "__main__":
     print("Full Tests for PCMs")
     unittest.main()

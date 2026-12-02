@@ -17,10 +17,7 @@
 template <int order> __device__
 void type2_facs_rad(double* facs, const int LIC, const int np, const double rca,
                     const double *ci, const double *ai){
-    double root = 0.0;
-    if (threadIdx.x < NGAUSS){
-        root = gc_r[threadIdx.x];
-    }
+    const double root = (threadIdx.x < NGAUSS) ? gc_r[threadIdx.x] : 0.0;
     const double r = root - rca;
     const double r2 = r*r;
     for (int j = 0; j <= LIC; j++){
@@ -28,22 +25,15 @@ void type2_facs_rad(double* facs, const int LIC, const int np, const double rca,
     }
 
     for (int ip = 0; ip < np; ip++){
-        const double ka = 2.0 * ai[ip] * rca;
-        const double ar2 = ai[ip] * r2;
-
-        double buf[AO_LMAX+ECP_LMAX+order+1];
+        const double a = ai[ip];
+        const double ar2 = a * r2;
         if (ar2 > EXPCUTOFF + 6.0){
-            for (int j = 0; j <= LIC; j++){
-                buf[j] = 0.0;
-            }
-        } else {
-            const double t1 = exp(-ar2);
-            _ine(buf, LIC, ka*root);
-            for (int j = 0; j <= LIC; j++){
-                buf[j] *= t1;
-            }
+            continue;
         }
-        const double c = pow(-2.0*ai[ip], order) * ci[ip];
+        double buf[AO_LMAX+ECP_LMAX+order+1];
+        const double t1 = exp(-ar2);
+        _ine(buf, LIC, (2.0 * a * rca) * root);
+        const double c = deriv_prefac_t<order>(a) * ci[ip] * t1;
         for (int j = 0; j <= LIC; j++){
             facs[j] += c * buf[j];
         }
@@ -55,10 +45,7 @@ void type2_facs_rad_01(double *facs0, double *facs1,
                        const int LIC0, const int LIC1,
                        const int np, const double rca,
                        const double *ci, const double *ai){
-    double root = 0.0;
-    if (threadIdx.x < NGAUSS){
-        root = gc_r[threadIdx.x];
-    }
+    const double root = (threadIdx.x < NGAUSS) ? gc_r[threadIdx.x] : 0.0;
     const double r = root - rca;
     const double r2 = r*r;
     for (int j = 0; j <= LIC0; j++){
@@ -95,10 +82,7 @@ void type2_facs_rad_012(double *facs0, double *facs1, double *facs2,
                         const int LIC0, const int LIC1, const int LIC2,
                         const int np, const double rca,
                         const double *ci, const double *ai){
-    double root = 0.0;
-    if (threadIdx.x < NGAUSS){
-        root = gc_r[threadIdx.x];
-    }
+    const double root = (threadIdx.x < NGAUSS) ? gc_r[threadIdx.x] : 0.0;
     const double r = root - rca;
     const double r2 = r*r;
     for (int j = 0; j <= LIC0; j++){
@@ -421,39 +405,37 @@ void type2_cart(double * __restrict__ gctr,
     const double *cj = env + bas[PTR_COEFF+jsh*BAS_SLOTS];
 
     const double dca = norm3d(rca[0], rca[1], rca[2]);
-    double radi[LIC1];
-    type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
-
     const double dcb = norm3d(rcb[0], rcb[1], rcb[2]);
-    double radj[LJC1];
-    type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+    const OnsiteArgs oa = make_onsite(
+        dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env);
 
     __shared__ double rad_all[(LI+LJ+1) * LIC1 * LJC1];
-    set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
-
-    double ur = 0.0;
-    // Each ECP shell has multiple powers and primitive basis
-    for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
-        ur += rad_part(kbas, ecpbas, env);
-    }
-
-    double root = 0.0;
-    if (threadIdx.x < NGAUSS){
-        root = gc_r[threadIdx.x];
-    }
-    for (int p = 0; p <= LI+LJ; p++){
-        double *prad = rad_all + p*LIC1*LJC1;
-        for (int i = 0; i <= LI+LC; i++){
-            const double ri_ur = radi[i] * ur;
-            for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
-                block_reduce_NoSync(ri_ur * radj[j], prad + i*LJC1 + j);
-            }
+    if (oa.onsite){
+        set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
+        type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1, oa);
+    } else {
+        double radi[LIC1];
+        double radj[LJC1];
+        type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
+        type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+        double ur = 0.0;
+        for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
+            ur += rad_part(kbas, ecpbas, env);
         }
-        ur *= root;
+        const double root = (threadIdx.x < NGAUSS) ? gc_r[threadIdx.x] : 0.0;
+        set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
+        for (int p = 0; p <= LI+LJ; p++){
+            double *prad = rad_all + p*LIC1*LJC1;
+            for (int i = 0; i <= LI+LC; i++){
+                const double ri_ur = radi[i] * ur;
+                for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
+                    block_reduce_NoSync(ri_ur * radj[j], prad + i*LJC1 + j);
+                }
+            }
+            ur *= root;
+        }
+        __syncthreads();
     }
-    __syncthreads();
-    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1,
-        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     constexpr int nfi = (LI+1) * (LI+2) / 2;
     constexpr int nfj = (LJ+1) * (LJ+2) / 2;
@@ -535,12 +517,6 @@ void type2_cart(double * __restrict__ gctr,
     const int atm_id = ecpbas[ATOM_OF+ecploc[ksh]*BAS_SLOTS];
     const double *rc = env + atm[PTR_COORD+atm_id*ATM_SLOTS];
 
-    double ur = 0.0;
-    // Each ECP shell has multiple powers and primitive basis
-    for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
-        ur += rad_part(kbas, ecpbas, env);
-    }
-
     double rca[3], rcb[3];
     rca[0] = rc[0] - ri[0];
     rca[1] = rc[1] - ri[1];
@@ -563,33 +539,38 @@ void type2_cart(double * __restrict__ gctr,
     const double *ci = env + bas[PTR_COEFF+ish*BAS_SLOTS];
     const double *cj = env + bas[PTR_COEFF+jsh*BAS_SLOTS];
 
-    double radi[AO_LMAX+ECP_LMAX+1];
     const double dca = norm3d(rca[0], rca[1], rca[2]);
-    type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
-
-    double radj[AO_LMAX+ECP_LMAX+1];
     const double dcb = norm3d(rcb[0], rcb[1], rcb[2]);
-    type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+    const OnsiteArgs oa = make_onsite(
+        dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env);
 
-    double root = 0.0;
-    if (threadIdx.x < NGAUSS){
-        root = gc_r[threadIdx.x];
-    }
     double* rad_all = smem;
-    set_shared_memory(rad_all, (LI+LJ+1)*(LI+LC+1)*(LJ+LC+1));
-    for (int p = 0; p <= LI+LJ; p++){
-        double *prad = rad_all + p*(LI+LC+1)*(LJ+LC+1);
-        for (int i = 0; i <= LI+LC; i++){
-            const double ri_ur = radi[i] * ur;
-            for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
-                block_reduce_NoSync(ri_ur * radj[j], prad + i*(LJ+LC+1) + j);
-            }
+    if (oa.onsite){
+        set_shared_memory(rad_all, (LI+LJ+1)*(LI+LC+1)*(LJ+LC+1));
+        type2_rad_all_onsite(rad_all, LI+LJ, LI+LC+1, LJ+LC+1, oa);
+    } else {
+        double radi[AO_LMAX+ECP_LMAX+1];
+        double radj[AO_LMAX+ECP_LMAX+1];
+        type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
+        type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+        double ur = 0.0;
+        for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
+            ur += rad_part(kbas, ecpbas, env);
         }
-        ur *= root;
+        const double root = (threadIdx.x < NGAUSS) ? gc_r[threadIdx.x] : 0.0;
+        set_shared_memory(rad_all, (LI+LJ+1)*(LI+LC+1)*(LJ+LC+1));
+        for (int p = 0; p <= LI+LJ; p++){
+            double *prad = rad_all + p*(LI+LC+1)*(LJ+LC+1);
+            for (int i = 0; i <= LI+LC; i++){
+                const double ri_ur = radi[i] * ur;
+                for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
+                    block_reduce_NoSync(ri_ur * radj[j], prad + i*(LJ+LC+1) + j);
+                }
+            }
+            ur *= root;
+        }
+        __syncthreads();
     }
-    __syncthreads();
-    type2_rad_all_onsite(rad_all, LI+LJ, LI+LC+1, LJ+LC+1,
-        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     const int nfi = (LI+1) * (LI+2) / 2;
     const int nfj = (LJ+1) * (LJ+2) / 2;

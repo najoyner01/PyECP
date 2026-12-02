@@ -1,0 +1,179 @@
+{
+ "kind": "manifest",
+ "written": "2026-10-19T00:53:00-0700",
+ "meta": {
+  "kind": "meta",
+  "timestamp": "2026-10-19T00:53:00-0700",
+  "hostname": "nid008584",
+  "slurm_job_id": "59947965",
+  "slurm_array_job_id": "59714590",
+  "slurm_array_task_id": "5",
+  "slurm_job_name": "ms_cr",
+  "slurm_nodelist": "nid008584",
+  "wall_limit": "12:00:00",
+  "exclusive": "yes",
+  "shard_group": "cr",
+  "argv": [
+   "--only",
+   "rev_xx11118",
+   "--basis",
+   "def2-tzvp",
+   "--functionals",
+   "pbe0",
+   "--devices",
+   "gpu",
+   "cpu",
+   "--cpu-threads",
+   "16",
+   "--grid",
+   "75",
+   "302",
+   "--conv-tol",
+   "1e-9",
+   "--max-nao-cpu",
+   "0",
+   "--out",
+   "/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark/results_cr_rev_xx11118_pbe0.jsonl",
+   "--resume",
+   "--max-cycle",
+   "100",
+   "--manifest",
+   "/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark/manifests/cr_rev_xx11118_pbe0_A_plain.json"
+  ],
+  "shard": null,
+  "scf_opts": {},
+  "only": [
+   "rev_xx11118"
+  ],
+  "exclude": null,
+  "git_commit": "9f8e54755",
+  "systems": "microsoft",
+  "method": "auto",
+  "basis": "def2-tzvp",
+  "bases": [
+   "def2-tzvp"
+  ],
+  "functionals": [
+   "pbe0"
+  ],
+  "devices": [
+   "gpu",
+   "cpu"
+  ],
+  "grid": [
+   75,
+   302
+  ],
+  "conv_tol": 1e-09,
+  "max_cycle": 100,
+  "density_fit": false,
+  "auxbasis": null,
+  "max_nao_cpu": null,
+  "max_nao": null,
+  "repeat": 1,
+  "cpu_threads": 16,
+  "omp_num_threads": "16",
+  "python": "3.13.15",
+  "numpy": "2.2.6",
+  "pyscf": "2.13.0",
+  "gpu4pyscf": "1.8.1",
+  "gpu4pyscf_path": "/global/u1/n/najoyner/lbl_pyscf_v2/gpu4pyscf/__init__.py",
+  "cupy": "14.2.0",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "cuda_runtime": 13020,
+  "contract_engine": "cutensor"
+ },
+ "settings": {
+  "basis": "def2-tzvp",
+  "functionals": [
+   "pbe0"
+  ],
+  "devices": [
+   "gpu",
+   "cpu"
+  ],
+  "grid": [
+   75,
+   302
+  ],
+  "conv_tol": 1e-09,
+  "max_cycle": 100,
+  "cpu_threads": 16,
+  "density_fit": false,
+  "max_nao_cpu": null,
+  "max_nao": null,
+  "scf_opts": {},
+  "timing_comparable_to_plain_sweep": true
+ },
+ "selection": {
+  "only": [
+   "rev_xx11118"
+  ],
+  "exclude": null,
+  "shard": null,
+  "n_systems": 1,
+  "nao_min": 637,
+  "nao_max": 637
+ },
+ "cost_model": {
+  "per_cycle": {
+   "gpu/pure": [
+    0.03517,
+    0.56
+   ],
+   "gpu/hybrid": [
+    2.064e-06,
+    2.25
+   ],
+   "cpu/pure": [
+    9.689e-08,
+    2.98
+   ],
+   "cpu/hybrid": [
+    9.128e-08,
+    3.01
+   ]
+  },
+  "assumed_cycles": 20,
+  "fitted_on": "job 59601963, 367-692 AO, converged runs; LOWER BOUND above 692 AO"
+ },
+ "counts": {
+  "run": 0,
+  "already_recorded": 2,
+  "over_cpu_cap": 0
+ },
+ "est_wall_s": {
+  "gpu": 0.0,
+  "cpu": 0.0
+ },
+ "est_wall_h_total": 0.0,
+ "out": "/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark/results_cr_rev_xx11118_pbe0.jsonl",
+ "points": [
+  {
+   "uid": "rev_xx11118",
+   "formula": "C10H14Cl2CrN2O2",
+   "metal": "Cr",
+   "block": "3d",
+   "natm": 31,
+   "nao": 637,
+   "has_ecp": false,
+   "xc": "pbe0",
+   "device": "gpu",
+   "status": "already_recorded",
+   "est_wall_s": 0.0
+  },
+  {
+   "uid": "rev_xx11118",
+   "formula": "C10H14Cl2CrN2O2",
+   "metal": "Cr",
+   "block": "3d",
+   "natm": 31,
+   "nao": 637,
+   "has_ecp": false,
+   "xc": "pbe0",
+   "device": "cpu",
+   "status": "already_recorded",
+   "est_wall_s": 0.0
+  }
+ ]
+}

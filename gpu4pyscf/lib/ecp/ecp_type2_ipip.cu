@@ -59,20 +59,22 @@ void type2_cart_ipipv(double *gctr,
 
     const double dca = norm3d(rca[0], rca[1], rca[2]);
     const double dcb = norm3d(rcb[0], rcb[1], rcb[2]);
+    const bool is_onsite = (dca < 1e-12 && dcb < 1e-12);
 
     double radi_0[AO_LMAX+ECP_LMAX+1];
     double radi_1[AO_LMAX+ECP_LMAX+2];
     double radi_2[AO_LMAX+ECP_LMAX+3];
-    type2_facs_rad_012(
-        radi_0, radi_1, radi_2,
-        (LI > 1) ? (LI-2+LC) : 0, LI+LC, LI+2+LC,
-        npi, dca, ci, ai);
     double radj[AO_LMAX+ECP_LMAX+1];
-    type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
-
     double ur = 0.0;
-    for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
-        ur += rad_part(kbas, ecpbas, env);
+    if (!is_onsite){
+        type2_facs_rad_012(
+            radi_0, radi_1, radi_2,
+            (LI > 1) ? (LI-2+LC) : 0, LI+LC, LI+2+LC,
+            npi, dca, ci, ai);
+        type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+        for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
+            ur += rad_part(kbas, ecpbas, env);
+        }
     }
 
     constexpr int nfi2_max = (AO_LMAX+3)*(AO_LMAX+4)/2;
@@ -160,26 +162,27 @@ void type2_cart_ipvip(double *gctr,
 
     const double dca = norm3d(rca[0], rca[1], rca[2]);
     const double dcb = norm3d(rcb[0], rcb[1], rcb[2]);
+    const bool is_onsite = (dca < 1e-12 && dcb < 1e-12);
 
     double radi_0[AO_LMAX+ECP_LMAX+1];
     double radi_1[AO_LMAX+ECP_LMAX+2];
-    if (LI > 0){
-        type2_facs_rad_01(radi_0, radi_1, LI-1+LC, LI+1+LC, npi, dca, ci, ai);
-    } else {
-        type2_facs_rad<1>(radi_1, LI+1+LC, npi, dca, ci, ai);
-    }
-
     double radj_0[AO_LMAX+ECP_LMAX+1];
     double radj_1[AO_LMAX+ECP_LMAX+2];
-    if (LJ > 0){
-        type2_facs_rad_01(radj_0, radj_1, LJ-1+LC, LJ+1+LC, npj, dcb, cj, aj);
-    } else {
-        type2_facs_rad<1>(radj_1, LJ+1+LC, npj, dcb, cj, aj);
-    }
-
     double ur = 0.0;
-    for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
-        ur += rad_part(kbas, ecpbas, env);
+    if (!is_onsite){
+        if (LI > 0){
+            type2_facs_rad_01(radi_0, radi_1, LI-1+LC, LI+1+LC, npi, dca, ci, ai);
+        } else {
+            type2_facs_rad<1>(radi_1, LI+1+LC, npi, dca, ci, ai);
+        }
+        if (LJ > 0){
+            type2_facs_rad_01(radj_0, radj_1, LJ-1+LC, LJ+1+LC, npj, dcb, cj, aj);
+        } else {
+            type2_facs_rad<1>(radj_1, LJ+1+LC, npj, dcb, cj, aj);
+        }
+        for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
+            ur += rad_part(kbas, ecpbas, env);
+        }
     }
 
     constexpr int nfi1_max = (AO_LMAX+2)*(AO_LMAX+3)/2;

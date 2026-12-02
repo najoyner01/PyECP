@@ -63,9 +63,11 @@ ELEMENTS = ['Na', 'K', 'Ca', 'Sc', 'Cu', 'Zn', 'Ga', 'Br', 'Ag', 'Sn', 'I',
 SCALAR_TOL = 1e-9
 IP_TOL = 1e-8
 # 2nd-derivative (Hessian) integrals lose a little more precision on the hardest
-# f-in-core / high-l cases (Ce, Yb with g AOs sit at ~5e-8); test_ecp.py keeps
-# the tight 1e-8 on canonical systems.
+# f-in-core / high-l cases (Ce, Yb with g AOs sit at ~5e-8 in sph and ~1e-7 in
+# unnormalized cart where |ref|.max() ~ 1e3); match test_ecp_steep.py's
+# atol + rtol * |ref|.max() convention.
 IPIP_TOL = 1e-7
+IPIP_RTOL = 1e-10
 
 
 def _build(elem, ecp_name, cart, dist=2.4):
@@ -114,13 +116,15 @@ class ScalarSweep(unittest.TestCase):
                         ref = mol.intor('ECPscalar_ipipnuc' + sfx, comp=9)
                         got = cp.asnumpy(
                             get_ecp_ipip(mol, 'ipipv').sum(axis=0))
-                        self.assertLess(abs(ref - got).max(), IPIP_TOL, tag)
+                        tol = IPIP_TOL + IPIP_RTOL * abs(ref).max()
+                        self.assertLess(abs(ref - got).max(), tol, tag)
 
                     with self.subTest(case=tag, intor='ECPscalar_ipnucip'):
                         ref = mol.intor('ECPscalar_ipnucip' + sfx, comp=9)
                         got = cp.asnumpy(
                             get_ecp_ipip(mol, 'ipvip').sum(axis=0))
-                        self.assertLess(abs(ref - got).max(), IPIP_TOL, tag)
+                        tol = IPIP_TOL + IPIP_RTOL * abs(ref).max()
+                        self.assertLess(abs(ref - got).max(), tol, tag)
 
                     with self.subTest(case=tag, intor='ECPscalar_iprinv'):
                         h_gpu = get_ecp_ip(mol)

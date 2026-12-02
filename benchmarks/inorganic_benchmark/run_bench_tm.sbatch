@@ -17,10 +17,16 @@
 #   mkdir -p logs && sbatch benchmarks/inorganic_benchmark/run_bench_tm.sbatch
 #
 # The 19 closed-shell 4d/5d transition-metal complexes of systems.py (Y-Cd,
-# Hf-Hg), each run at def2-SVP, def2-TZVP and def2-QZVP (DZ/TZ/QZ) with PBE,
-# B3LYP and PBE0: 19 x 3 x 3 = 171 (system, basis, functional) points, each on
-# both devices -> 342 SCFs. See systems_tm.py for the table and for why there
-# is no 5Z rung (gpu4pyscf's ECP kernels stop at g functions).
+# Hf-Hg), each run at def2-SVP, def2-TZVP and def2-QZVP (DZ/TZ/QZ) with the
+# same 6-functional spread as the general closed_shell/open_shell benchmarks
+# (SVWN, PBE, TPSS, B3LYP, PBE0, M06-2X): 19 x 3 x 6 = 342 (system, basis,
+# functional) points, each on both devices -> 684 SCFs. See systems_tm.py for
+# the table and for why there is no 5Z rung (gpu4pyscf's ECP kernels stop at
+# g functions).
+#
+# PBE/B3LYP/PBE0 were already recorded by an earlier run of this script;
+# --resume skips those and this submission only adds the SVWN/TPSS/M06-2X
+# rows (342 new SCFs) to the same results_tm.jsonl.
 #
 # Basis is the OUTER loop in run_bench.py, so a job that hits the wall clock
 # leaves complete rungs behind rather than a ragged ladder. The QZ rung is the
@@ -69,7 +75,7 @@ python -c "import cupy; print('cupy', cupy.__version__, 'cc', cupy.cuda.Device(0
 srun -n 1 --gpus-per-task=1 python benchmarks/inorganic_benchmark/run_bench.py \
     --systems tm \
     --bases def2-svp def2-tzvp def2-qzvp \
-    --functionals pbe b3lyp pbe0 \
+    --functionals svwn pbe tpss b3lyp pbe0 m06-2x \
     --cpu-threads 16 \
     --grid 75 302 \
     --conv-tol 1e-9 \

@@ -88,11 +88,6 @@ void so_cart(double * __restrict__ gctr,
     const int atm_id = ecpbas[ATOM_OF+ecploc[ksh]*BAS_SLOTS];
     const double *rc = env + atm[PTR_COORD+atm_id*ATM_SLOTS];
 
-    double ur = 0.0;
-    for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
-        ur += rad_part(kbas, ecpbas, env);
-    }
-
     double rca[3], rcb[3];
     rca[0] = rc[0] - ri[0];
     rca[1] = rc[1] - ri[1];
@@ -129,32 +124,37 @@ void so_cart(double * __restrict__ gctr,
     const double *ci = env + bas[PTR_COEFF+ish*BAS_SLOTS];
     const double *cj = env + bas[PTR_COEFF+jsh*BAS_SLOTS];
 
-    double radi[AO_LMAX+ECP_LMAX+1];
     const double dca = norm3d(rca[0], rca[1], rca[2]);
-    type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
-
-    double radj[AO_LMAX+ECP_LMAX+1];
     const double dcb = norm3d(rcb[0], rcb[1], rcb[2]);
-    type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+    const OnsiteArgs oa = make_onsite(
+        dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env);
 
-    double root = 0.0;
-    if (threadIdx.x < NGAUSS){
-        root = gc_r[threadIdx.x];
-    }
-    set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
-    for (int p = 0; p <= LI+LJ; p++){
-        double *prad = rad_all + p*LIC1*LJC1;
-        for (int i = 0; i <= LI+LC; i++){
-            const double ri_ur = radi[i] * ur;
-            for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
-                block_reduce_NoSync(ri_ur * radj[j], prad + i*LJC1 + j);
-            }
+    if (oa.onsite){
+        set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
+        type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1, oa);
+    } else {
+        double radi[AO_LMAX+ECP_LMAX+1];
+        double radj[AO_LMAX+ECP_LMAX+1];
+        type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
+        type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+        double ur = 0.0;
+        for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
+            ur += rad_part(kbas, ecpbas, env);
         }
-        ur *= root;
+        const double root = (threadIdx.x < NGAUSS) ? gc_r[threadIdx.x] : 0.0;
+        set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
+        for (int p = 0; p <= LI+LJ; p++){
+            double *prad = rad_all + p*LIC1*LJC1;
+            for (int i = 0; i <= LI+LC; i++){
+                const double ri_ur = radi[i] * ur;
+                for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
+                    block_reduce_NoSync(ri_ur * radj[j], prad + i*LJC1 + j);
+                }
+            }
+            ur *= root;
+        }
+        __syncthreads();
     }
-    __syncthreads();
-    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1,
-        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     // same prefactor as the scalar type-2 kernel (no extra 1/2 -- see header)
     const double fac = 16.0 * M_PI * M_PI * _common_fac[LI] * _common_fac[LJ];
@@ -237,11 +237,6 @@ void so_cart(double * __restrict__ gctr,
     const int atm_id = ecpbas[ATOM_OF+ecploc[ksh]*BAS_SLOTS];
     const double *rc = env + atm[PTR_COORD+atm_id*ATM_SLOTS];
 
-    double ur = 0.0;
-    for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
-        ur += rad_part(kbas, ecpbas, env);
-    }
-
     double rca[3], rcb[3];
     rca[0] = rc[0] - ri[0];
     rca[1] = rc[1] - ri[1];
@@ -279,32 +274,37 @@ void so_cart(double * __restrict__ gctr,
     const double *ci = env + bas[PTR_COEFF+ish*BAS_SLOTS];
     const double *cj = env + bas[PTR_COEFF+jsh*BAS_SLOTS];
 
-    double radi[LIC1];
     const double dca = norm3d(rca[0], rca[1], rca[2]);
-    type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
-
-    double radj[LJC1];
     const double dcb = norm3d(rcb[0], rcb[1], rcb[2]);
-    type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+    const OnsiteArgs oa = make_onsite(
+        dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env);
 
-    double root = 0.0;
-    if (threadIdx.x < NGAUSS){
-        root = gc_r[threadIdx.x];
-    }
-    set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
-    for (int p = 0; p <= LI+LJ; p++){
-        double *prad = rad_all + p*LIC1*LJC1;
-        for (int i = 0; i <= LI+LC; i++){
-            const double ri_ur = radi[i] * ur;
-            for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
-                block_reduce_NoSync(ri_ur * radj[j], prad + i*LJC1 + j);
-            }
+    if (oa.onsite){
+        set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
+        type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1, oa);
+    } else {
+        double radi[LIC1];
+        double radj[LJC1];
+        type2_facs_rad<0>(radi, LI+LC, npi, dca, ci, ai);
+        type2_facs_rad<0>(radj, LJ+LC, npj, dcb, cj, aj);
+        double ur = 0.0;
+        for (int kbas = ecploc[ksh]; kbas < ecploc[ksh+1]; kbas++){
+            ur += rad_part(kbas, ecpbas, env);
         }
-        ur *= root;
+        const double root = (threadIdx.x < NGAUSS) ? gc_r[threadIdx.x] : 0.0;
+        set_shared_memory(rad_all, (LI+LJ+1)*LIC1*LJC1);
+        for (int p = 0; p <= LI+LJ; p++){
+            double *prad = rad_all + p*LIC1*LJC1;
+            for (int i = 0; i <= LI+LC; i++){
+                const double ri_ur = radi[i] * ur;
+                for (int j = (p + i) & 1; j <= LJ+LC; j += 2){
+                    block_reduce_NoSync(ri_ur * radj[j], prad + i*LJC1 + j);
+                }
+            }
+            ur *= root;
+        }
+        __syncthreads();
     }
-    __syncthreads();
-    type2_rad_all_onsite(rad_all, LI+LJ, LIC1, LJC1,
-        make_onsite(dca, dcb, 0, 0, npi, ai, ci, npj, aj, cj, ksh, ecpbas, ecploc, env));
 
     const double fac = 16.0 * M_PI * M_PI * _common_fac[LI] * _common_fac[LJ];
     constexpr int nreg = (nfi*nfj + THREADS - 1)/THREADS;

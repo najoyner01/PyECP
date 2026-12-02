@@ -1,0 +1,177 @@
+{
+ "kind": "manifest",
+ "written": "2026-11-12T16:37:26-0800",
+ "meta": {
+  "kind": "meta",
+  "timestamp": "2026-11-12T16:37:26-0800",
+  "hostname": "nid003048",
+  "slurm_job_id": "61148091",
+  "slurm_array_job_id": "61043582",
+  "slurm_array_task_id": "5",
+  "slurm_job_name": "ms_cpubig",
+  "slurm_nodelist": "nid003048",
+  "wall_limit": "1-00:00:00",
+  "exclusive": "yes",
+  "shard_group": "cpubig",
+  "argv": [
+   "--only",
+   "wilkinsoncat",
+   "--basis",
+   "def2-tzvp",
+   "--functionals",
+   "tpss",
+   "b3lyp",
+   "--devices",
+   "cpu",
+   "--cpu-threads",
+   "16",
+   "--grid",
+   "75",
+   "302",
+   "--conv-tol",
+   "1e-9",
+   "--max-nao-cpu",
+   "0",
+   "--out",
+   "/global/u1/n/najoyner/PyECP/lbl_pyscf_v2/benchmarks/microsoft_benchmark/results_microsoft_cpubig_t05_wilkinsoncat.jsonl",
+   "--resume",
+   "--manifest",
+   "/global/u1/n/najoyner/PyECP/lbl_pyscf_v2/benchmarks/microsoft_benchmark/manifests/cpubig_t05_wilkinsoncat.json"
+  ],
+  "shard": null,
+  "scf_opts": {},
+  "only": [
+   "wilkinsoncat"
+  ],
+  "exclude": null,
+  "git_commit": "44c378aae",
+  "systems": "microsoft",
+  "method": "auto",
+  "basis": "def2-tzvp",
+  "bases": [
+   "def2-tzvp"
+  ],
+  "functionals": [
+   "tpss",
+   "b3lyp"
+  ],
+  "devices": [
+   "cpu"
+  ],
+  "grid": [
+   75,
+   302
+  ],
+  "conv_tol": 1e-09,
+  "max_cycle": 100,
+  "density_fit": false,
+  "auxbasis": null,
+  "max_nao_cpu": null,
+  "max_nao": null,
+  "repeat": 1,
+  "cpu_threads": 16,
+  "omp_num_threads": "16",
+  "python": "3.13.15",
+  "numpy": "2.2.6",
+  "pyscf": "2.13.0",
+  "gpu4pyscf": "1.8.1",
+  "gpu4pyscf_path": "/global/u1/n/najoyner/PyECP/lbl_pyscf_v2/gpu4pyscf/__init__.py",
+  "cupy": "14.2.0",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "cuda_runtime": 13020,
+  "contract_engine": "cutensor"
+ },
+ "settings": {
+  "basis": "def2-tzvp",
+  "functionals": [
+   "tpss",
+   "b3lyp"
+  ],
+  "devices": [
+   "cpu"
+  ],
+  "grid": [
+   75,
+   302
+  ],
+  "conv_tol": 1e-09,
+  "max_cycle": 100,
+  "cpu_threads": 16,
+  "density_fit": false,
+  "max_nao_cpu": null,
+  "max_nao": null,
+  "scf_opts": {},
+  "timing_comparable_to_plain_sweep": true
+ },
+ "selection": {
+  "only": [
+   "wilkinsoncat"
+  ],
+  "exclude": null,
+  "shard": null,
+  "n_systems": 1,
+  "nao_min": 2225,
+  "nao_max": 2225
+ },
+ "cost_model": {
+  "per_cycle": {
+   "gpu/pure": [
+    0.03517,
+    0.56
+   ],
+   "gpu/hybrid": [
+    2.064e-06,
+    2.25
+   ],
+   "cpu/pure": [
+    9.689e-08,
+    2.98
+   ],
+   "cpu/hybrid": [
+    9.128e-08,
+    3.01
+   ]
+  },
+  "assumed_cycles": 20,
+  "fitted_on": "job 59601963, 367-692 AO, converged runs; LOWER BOUND above 692 AO"
+ },
+ "counts": {
+  "run": 2,
+  "already_recorded": 0,
+  "over_cpu_cap": 0
+ },
+ "est_wall_s": {
+  "gpu": 0.0,
+  "cpu": 40016.3
+ },
+ "est_wall_h_total": 11.12,
+ "out": "/global/u1/n/najoyner/PyECP/lbl_pyscf_v2/benchmarks/microsoft_benchmark/results_microsoft_cpubig_t05_wilkinsoncat.jsonl",
+ "points": [
+  {
+   "uid": "wilkinsoncat",
+   "formula": "C54H45ClO3P3Rh",
+   "metal": "Rh",
+   "block": "4d",
+   "natm": 107,
+   "nao": 2225,
+   "has_ecp": true,
+   "xc": "tpss",
+   "device": "cpu",
+   "status": "run",
+   "est_wall_s": 18295.8
+  },
+  {
+   "uid": "wilkinsoncat",
+   "formula": "C54H45ClO3P3Rh",
+   "metal": "Rh",
+   "block": "4d",
+   "natm": 107,
+   "nao": 2225,
+   "has_ecp": true,
+   "xc": "b3lyp",
+   "device": "cpu",
+   "status": "run",
+   "est_wall_s": 21720.5
+  }
+ ]
+}

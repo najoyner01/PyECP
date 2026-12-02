@@ -1,0 +1,2 @@
+error: no env.sh in '/global/u1/n/najoyner/PyECP/lbl_pyscf_v2/benchmarks/inorganic_benchmark'.
+Submit from the repo root: cd <repo> && sbatch benchmarks/inorganic_benchmark/run_bench_lanl.sbatch

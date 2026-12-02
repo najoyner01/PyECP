@@ -27,7 +27,7 @@
 #define AO_LIJMAX       10
 #define NF_MAX_LIJ      66    // Up to l=10
 
-// Thread number has to be the same as qudrature points
+// Thread number has to be the same as quadrature points (NGAUSS = 256)
 #define THREADS        256
 
 __constant__

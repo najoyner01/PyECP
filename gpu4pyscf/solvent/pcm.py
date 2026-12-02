@@ -109,6 +109,11 @@ XI = {
 
 modified_Bondi = radii.VDW.copy()
 modified_Bondi[1] = 1.1/radii.BOHR      # modified version
+# pyscf.data.radii.VDW leaves La-Lu (57-71) and Ac-Lr except U (89-91, 93-103)
+# at the `unknown = 1.999999 A` placeholder; substitute UFF radii there.
+for _z in tuple(range(57, 72)) + tuple(range(89, 104)):
+    if numpy.isclose(modified_Bondi[_z], radii.VDW[0]):
+        modified_Bondi[_z] = radii.UFF[_z]
 #radii_table = bondi * 1.2
 PI = numpy.pi
 
