@@ -41,7 +41,7 @@ class SFZORAHelper(mapa.ZORAHelperBase):
     def get_zora_corr(self, mf=None):
         '''Returns (dt_sf, s_sf): both cp.ndarray [nao, nao], real symmetric.
         s_sf is the scaled-ZORA metric correction (cheap, same grid pass);
-        see zora.scaled_zora_energy() for how it is used.
+        see SFZORA_SCF.get_scaled_mo_energy() for how it is used.
         '''
         mol = self.mol
         grids = self.get_grids(mf)
@@ -63,7 +63,8 @@ class SFZORAHelper(mapa.ZORAHelperBase):
             vtmp = _tau_dot(_sorted_mol, ao, ao, wv, None, None, None)
             add_sparse(dt_sorted, vtmp, idx)
 
-            wv_s = weight * mapa.eval_kappa_scaled_weight(coords, atom_params, c, mp)
+            wv_s = weight * mapa.eval_kappa_scaled_weight(
+                coords, atom_params, c, mp, dkappa=dkappa)
             stmp = _tau_dot(_sorted_mol, ao, ao, wv_s, None, None, None)
             add_sparse(s_sorted, stmp, idx)
 
@@ -83,9 +84,9 @@ class SFZORAHelper(mapa.ZORAHelperBase):
             'ZORA and ECP relativistic treatments are mutually exclusive; '
             'use an all-electron basis with .sfzora()/.zora(), not an ECP.')
 
-        key = self._geometry_cache_key()
-        if self._hcore_cache is not None and key == self._cache_key:
-            return self._hcore_cache
+        key, cached = self._check_geometry()
+        if cached is not None:
+            return cached
 
         dt_sf, s_sf = self.get_zora_corr(mf)
         hcore = hf.get_hcore(mol) + dt_sf
@@ -108,6 +109,13 @@ class SFZORA_SCF(hf.SCF):
         self.__dict__.update(mf.__dict__)
         self.with_zora = SFZORAHelper(mf.mol, model_potential=model_potential)
 
+    def to_cpu(self):
+        # PySCF has no ZORA; utils.to_cpu would hand back a plain RKS/UKS/...
+        # that silently drops the relativistic Hamiltonian.
+        raise NotImplementedError(
+            'ZORA has no CPU (PySCF) counterpart; call .undo_zora().to_cpu() '
+            'if a non-relativistic CPU object is really what you want.')
+
     def undo_zora(self):
         '''Remove the ZORA mixin.'''
         obj = pyscf_lib.view(self, pyscf_lib.drop_class(self.__class__, SFZORA_SCF))
@@ -127,6 +135,16 @@ class SFZORA_SCF(hf.SCF):
     def reset(self, mol=None):
         self.with_zora.reset(mol)
         return super().reset(mol)
+
+    def Gradients(self):
+        raise NotImplementedError(
+            'Analytical nuclear gradients for ZORA are not yet implemented.')
+
+    nuc_grad_method = Gradients
+
+    def Hessian(self):
+        raise NotImplementedError(
+            'Analytical nuclear Hessians for ZORA are not yet implemented.')
 
     def get_scaled_mo_energy(self, mo_energy=None, mo_coeff=None):
         '''van Lenthe scaled-ZORA orbital energies & total-energy correction.

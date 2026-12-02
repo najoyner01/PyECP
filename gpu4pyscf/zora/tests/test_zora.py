@@ -29,15 +29,15 @@ machine precision if the production code is correct.
 import unittest
 import numpy as np
 import cupy as cp
+import scipy.linalg
 import pyscf
 from pyscf import gto, lib
 
-import gpu4pyscf.zora  # noqa: F401  (triggers .sfzora()/.zora() attachment)
+from gpu4pyscf.scf import ghf
+from gpu4pyscf.dft import gks, rks, uks
 from gpu4pyscf.zora import mapa
 from gpu4pyscf.zora.sfzora import SFZORAHelper
 from gpu4pyscf.zora.zora import SpinOrbitalZORAHelper
-from gpu4pyscf.scf import ghf
-from gpu4pyscf.dft import gks, rks, uks
 
 
 def setUpModule():
@@ -88,18 +88,21 @@ def _numpy_reference_corrections(mol, coords, weights,
 
     # V_MAPA(r) on every grid point, pure numpy/scipy, independently coded.
     from scipy.special import erf
+    two_over_sqrt_pi = 2.0 / np.sqrt(np.pi)
     V = np.zeros(coords.shape[0])
     for ia in range(natm):
         r = np.linalg.norm(coords - atom_coords[ia], axis=1)
-        r_safe = np.where(r < 1e-12, 1.0, r)
+        r_safe = np.where(r < 1e-12, 1e-12, r)
         V -= atom_charges[ia] / r_safe
         if model_potential == 'mapa':
             z = int(round(mol.atom_charge(ia)))
+            if z == 0:
+                continue
             alphas, coeffs = table[z]
             for a, cq in zip(alphas, coeffs):
                 near0 = r < 1e-8
-                far = erf(np.sqrt(a) * r_safe) / r_safe
-                near = 2.0 * np.sqrt(a / np.pi) * np.ones_like(r)
+                far = erf(a * r_safe) / r_safe
+                near = two_over_sqrt_pi * a * np.ones_like(r)
                 V += cq * np.where(near0, near, far)
     c2 = light_speed**2
     dkappa = V / (4 * c2 - 2 * V)
@@ -125,6 +128,41 @@ class DataTable(unittest.TestCase):
             alphas, coeffs = table[z]
             self.assertAlmostEqual(coeffs.sum(), float(z), places=6)
             self.assertTrue(np.all(alphas > 0))
+
+    def test_mapa_nuclear_screening_potential(self):
+        # Independent physical oracle: neutral-atom electronic electrostatic
+        # potential at the nucleus V_elec(0) = int rho(r)/r d^3r (~3.28 Ha for
+        # He, ~70.3 Ha for Ar, ~836.3 Ha for U). Catches any misinterpretation
+        # of the van Wullen alpha_k = sqrt(zeta_k) convention (e.g. taking an
+        # extra sqrt(alpha_k) collapses U from 836 Ha to 225 Ha).
+        expected_ranges = {
+            2: ('He', 3.20, 3.45),
+            18: ('Ar', 68.0, 73.0),
+            92: ('U', 800.0, 870.0),
+        }
+        c = 1e4  # large c so V_MAPA is inverted without saturation near r -> 0
+        c2 = c * c
+        for z, (sym, lo, hi) in expected_ranges.items():
+            m = gto.M(verbose=0, output='/dev/null', atom=f'{sym} 0 0 0',
+                      basis=[[0, [1.0, 1.0]]], spin=(z % 2))
+            try:
+                helper = SFZORAHelper(m)
+                params = helper.get_atom_params()
+                r0 = 1e-6  # well outside 1e-8 branch, inside nuclear core
+                pts = cp.asarray([[0.0, 0.0, r0],
+                                  [0.0, 0.0, 0.5e-8],
+                                  [0.0, 0.0, 2.0e-8]])
+                dk = cp.asnumpy(mapa.eval_dkappa(pts, params, c, 'mapa'))
+                # Invert dk = V / (4 c^2 - 2 V) -> V = 4 c^2 dk / (1 + 2 dk)
+                v_pts = 4.0 * c2 * dk / (1.0 + 2.0 * dk)
+                r_vals = np.array([r0, 0.5e-8, 2.0e-8])
+                v_elec = v_pts + z / r_vals
+                self.assertGreater(v_elec[0], lo)
+                self.assertLess(v_elec[0], hi)
+                # Smoothness of V_elec(r) across the r = 1e-8 Taylor switchover
+                self.assertLess(abs(v_elec[1] - v_elec[2]), 1e-3)
+            finally:
+                m.stdout.close()
 
 
 def _small_gpu_grids(mol):
@@ -157,7 +195,7 @@ class CorrectnessVsIndependentReference(unittest.TestCase):
         helper.grids = g
         _, (Wx_ref, Wy_ref, Wz_ref) = _numpy_reference_corrections(
             mol_gd, cp.asnumpy(g.coords), cp.asnumpy(g.weights))
-        dt_sf, Wx, Wy, Wz, s_sf = helper.get_zora_corr(mf=None)
+        dt_sf, Wx, Wy, Wz, s_sf, Ws = helper.get_zora_corr(mf=None)
         for ref, got in ((Wx_ref, Wx), (Wy_ref, Wy), (Wz_ref, Wz)):
             self.assertLess(np.abs(cp.asnumpy(got) - ref).max(), 1e-8)
 
@@ -184,6 +222,45 @@ class SpinOrbitZORA(unittest.TestCase):
         h = mf.get_hcore()
         h = cp.asnumpy(h)
         self.assertLess(np.abs(h - h.conj().T).max(), 1e-10)
+
+    def test_2p_multiplet_ordering_and_pauli_limit(self):
+        # Exact analytical 1-electron Gaussian p-shell test in the large-c
+        # Pauli limit (point nucleus, Z = 10, zeta = 1.0, c = 10000):
+        #   Delta E(2p_1/2, doublet) = -(2 Z / 3 c^2) * sqrt(8 zeta^3 / pi)
+        #   Delta E(2p_3/2, quartet) = +(1 Z / 3 c^2) * sqrt(8 zeta^3 / pi)
+        # Verifies both the sign (2p_1/2 doublet BELOW 2p_3/2 quartet) and the
+        # exact factor of +1j * sigma (vs SO-ECP's -0.5j * sigma, which inverts
+        # the multiplet and halves the splitting).
+        z_nuc = 10.0
+        zeta = 1.0
+        c_test = 10000.0
+        m_p = gto.M(verbose=0, output='/dev/null', atom='Ne 0 0 0',
+                    charge=9, spin=1, basis=[[1, [zeta, 1.0]]])
+        try:
+            s1e = m_p.intor_symmetric('int1e_ovlp')
+            s2c = scipy.linalg.block_diag(s1e, s1e)
+
+            sf_helper = SFZORAHelper(
+                m_p, model_potential='point_nuc', light_speed=c_test)
+            so_helper = SpinOrbitalZORAHelper(
+                m_p, model_potential='point_nuc', light_speed=c_test)
+            h_sf = cp.asnumpy(sf_helper.get_hcore(m_p))
+            h_2c = cp.asnumpy(so_helper.get_hcore(m_p))
+
+            e_sf = scipy.linalg.eigh(h_sf, s1e)[0][0]
+            e_2c = scipy.linalg.eigh(h_2c, s2c)[0]
+            shifts = e_2c - e_sf
+
+            w_pauli = (z_nuc / (3.0 * c_test**2)) * np.sqrt(8.0 * zeta**3 / np.pi)
+            expected = np.array([
+                -2.0 * w_pauli, -2.0 * w_pauli,
+                +1.0 * w_pauli, +1.0 * w_pauli, +1.0 * w_pauli, +1.0 * w_pauli,
+            ])
+            # Doublet (j=1/2) strictly below quartet (j=3/2)
+            self.assertLess(e_2c[1], e_2c[2])
+            self.assertLess(np.max(np.abs(shifts - expected)), 1e-10)
+        finally:
+            m_p.stdout.close()
 
     def test_soc_changes_energy_on_heavy_atom(self):
         no_soc = rks.RKS(mol_heavy, xc='pbe0').sfzora().run().e_tot
@@ -244,6 +321,119 @@ class RealFElementCase(unittest.TestCase):
         scaled = mf.get_scaled_mo_energy()
         self.assertTrue(np.isfinite(cp.asnumpy(scaled)).all())
         self.assertTrue(np.isfinite(mf.e_scaled_zora_corr))
+
+
+class HeavyAtomGridConvergence(unittest.TestCase):
+    '''The ZORA correction is dominated by r < Z/(2c^2) and the tightest core
+    primitives; a default level-3 DFT grid leaves tr(D dT) off by ~1300 Ha
+    for U. The helper must build its own dense radial grid.'''
+
+    def test_default_helper_grid_is_converged_for_uranium(self):
+        m = gto.M(verbose=0, output='/dev/null', atom='U 0 0 0',
+                  basis='sarc-dkh2', spin=4)
+        try:
+            from gpu4pyscf.dft import gen_grid
+            helper = SFZORAHelper(m)
+            dt, s = helper.get_zora_corr()
+            ref_grids = gen_grid.Grids(m)
+            ref_grids.atom_grid = (2000, 590)
+            ref_grids.build()
+            ref = SFZORAHelper(m)
+            ref.grids = ref_grids
+            dt_ref, s_ref = ref.get_zora_corr()
+            # Element-wise; the largest entries are O(1e5) Ha (tight 1s).
+            self.assertLess(float(cp.abs(dt - dt_ref).max()), 1e-3)
+            self.assertLess(float(cp.abs(s - s_ref).max()), 1e-8)
+            self.assertEqual(mapa.zora_atom_grid(m)['U'], (500, 302))
+        finally:
+            m.stdout.close()
+
+    def test_dft_grid_is_not_reused(self):
+        mf = rks.RKS(mol_light, xc='pbe').sfzora()
+        mf.grids.level = 0
+        mf.grids.build()
+        g = mf.with_zora.get_grids(mf)
+        self.assertIsNot(g, mf.grids)
+        self.assertGreater(g.weights.size, mf.grids.weights.size)
+
+
+class ScaledZORA(unittest.TestCase):
+    def test_2c_scaled_energy_matches_1c_on_closed_shell(self):
+        # He: no spin-orbit coupling, so the 2-component scaled-ZORA
+        # correction (full S^ZORA incl. the sigma.Ws block) must reproduce
+        # the scalar one.
+        mf1 = rks.RKS(mol_light, xc='pbe').sfzora().run()
+        mf1.get_scaled_mo_energy()
+        mf2 = gks.GKS(mol_light, xc='pbe').zora().run()
+        mf2.get_scaled_mo_energy()
+        self.assertAlmostEqual(mf2.e_tot, mf1.e_tot, 8)
+        self.assertAlmostEqual(mf2.e_scaled_zora_corr, mf1.e_scaled_zora_corr, 8)
+        self.assertAlmostEqual(float(mf2.mo_energy_scaled[0]),
+                               float(mf1.mo_energy_scaled[0]), 8)
+
+    def test_2c_scaled_correction_runs_on_heavy_atom(self):
+        mf = gks.GKS(mol_heavy, xc='pbe').zora()
+        mf.level_shift = 0.2
+        mf.damp = 0.3
+        mf.max_cycle = 200
+        mf.run()
+        scaled = mf.get_scaled_mo_energy()
+        self.assertTrue(np.isfinite(cp.asnumpy(scaled)).all())
+        # Scaling raises (makes less negative) the deep-core energies.
+        self.assertGreater(float(scaled[0]), float(mf.mo_energy[0]))
+
+
+class DerivativeAndMixinGuards(unittest.TestCase):
+    def test_derivatives_raise_not_implemented(self):
+        cases = [
+            rks.RKS(mol_light, xc='pbe').sfzora(),
+            rks.RKS(mol_light, xc='pbe').density_fit().sfzora(),
+            rks.RKS(mol_light, xc='pbe').sfzora().density_fit(),
+            gks.GKS(mol_light, xc='pbe').zora(),
+        ]
+        for mf in cases:
+            with self.assertRaises(NotImplementedError):
+                mf.Gradients()
+            with self.assertRaises(NotImplementedError):
+                mf.nuc_grad_method()
+            with self.assertRaises(NotImplementedError):
+                mf.Hessian()
+
+    def test_to_cpu_raises(self):
+        # PySCF has no ZORA: a silent fallback to a non-relativistic CPU
+        # object would be a wrong answer, so to_cpu must refuse.
+        for mf in (rks.RKS(mol_light, xc='pbe').sfzora(),
+                   gks.GKS(mol_light, xc='pbe').zora()):
+            with self.assertRaises(NotImplementedError):
+                mf.to_cpu()
+        cpu = rks.RKS(mol_light, xc='pbe').sfzora().undo_zora().to_cpu()
+        self.assertFalse(hasattr(cpu, 'with_zora'))
+
+    def test_helper_cache_follows_geometry(self):
+        # The helper keys its hcore cache on the geometry; moving the atoms
+        # must also drop the cached atom coordinates and the helper-owned grid.
+        m = gto.M(verbose=0, output='/dev/null',
+                  atom='He 0 0 0; He 0 0 2.0', basis='sto-3g')
+        try:
+            helper = SFZORAHelper(m)
+            helper.get_hcore(m)
+            m.set_geom_('He 0 0 0; He 0 0 2.5', unit='Angstrom')
+            h_moved = cp.asnumpy(helper.get_hcore(m))
+            h_fresh = cp.asnumpy(SFZORAHelper(m).get_hcore(m))
+            self.assertLess(np.abs(h_moved - h_fresh).max(), 1e-12)
+        finally:
+            m.stdout.close()
+
+    def test_ghost_atom_supported(self):
+        m_bsse = gto.M(verbose=0, output='/dev/null',
+                       atom='He 0 0 0; X:He 0 0 2.0', basis='sto-3g')
+        try:
+            mf_sf = rks.RKS(m_bsse, xc='pbe').sfzora().run()
+            self.assertTrue(mf_sf.converged)
+            mf_so = gks.GKS(m_bsse, xc='pbe').zora().run()
+            self.assertTrue(mf_so.converged)
+        finally:
+            m_bsse.stdout.close()
 
 
 if __name__ == '__main__':

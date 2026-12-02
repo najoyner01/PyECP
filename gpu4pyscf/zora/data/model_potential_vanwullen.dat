@@ -1,6 +1,8 @@
 # ZORA model-atomic-potential (MAPA) Gaussian-expansion table, Z = 1-104 (H-Rf)
 #
-# V_A(r) = -Z/r + sum_k coeff_k * erf(sqrt(alpha_k) * r) / r,  sum_k coeff_k = Z
+# V_A(r) = -Z/r + sum_k coeff_k * erf(alpha_k * r) / r,  sum_k coeff_k = Z
+# (Note: alpha_k in this table is already sqrt(zeta_k) in Bohr^-1, matching
+#  Psi4's std::erf(dist * alpha_a[k]) * coef_a[k] / dist.)
 #
 # Method: C. van Wullen, "Molecular density functional calculations in the
 # regular relativistic approximation", J. Chem. Phys. 109, 392 (1998),

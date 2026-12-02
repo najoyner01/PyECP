@@ -223,6 +223,9 @@ class _DFHF:
         return vj, vk
 
     def Gradients(self):
+        if getattr(self, 'with_zora', None) is not None:
+            raise NotImplementedError(
+                'Analytical nuclear gradients for ZORA are not yet implemented.')
         if self.istype('_Solvation'):
             raise NotImplementedError(
                 'Gradients of solvent are not computed. '
@@ -247,6 +250,9 @@ class _DFHF:
         raise NotImplementedError()
 
     def Hessian(self):
+        if getattr(self, 'with_zora', None) is not None:
+            raise NotImplementedError(
+                'Analytical nuclear Hessians for ZORA are not yet implemented.')
         if self.istype('_Solvation'):
             raise NotImplementedError(
                 'Hessian of solvent are not computed. '

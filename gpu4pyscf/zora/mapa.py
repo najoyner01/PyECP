@@ -18,12 +18,14 @@ MAPA replaces the molecular potential in ZORA's small-component denominator
 with a sum of fixed, pre-tabulated spherical neutral-atom potentials:
 
     V_MAPA(r) = sum_A V_A(|r - R_A|)
-    V_A(r)    = -Z_A/r + sum_k q_{A,k} * erf(sqrt(alpha_{A,k}) * r) / r,
+    V_A(r)    = -Z_A/r + sum_k q_{A,k} * erf(alpha_{A,k} * r) / r,
                 sum_k q_{A,k} = Z_A
 
-so that as r -> infinity, V_A(r) -> 0 exponentially (erfc screening), and as
-r -> 0, V_A(r) is finite and smooth (erf(x)/x -> 2*sqrt(alpha/pi) is the
-short-range limit, handled explicitly below to avoid 0/0).
+where alpha_{A,k} = sqrt(zeta_{A,k}) (in Bohr^-1) is the square-root Gaussian
+exponent stored directly in data/model_potential_vanwullen.dat. As r -> infinity,
+V_A(r) -> 0 exponentially (erfc screening), and as r -> 0, erf(alpha*r)/r ->
+(2/sqrt(pi)) * alpha is the finite short-range limit (handled explicitly below
+to avoid 0/0).
 
 The numeric table (Z = 1-104) comes from van Wullen's model-potential ZORA
 method (J. Chem. Phys. 109, 392 (1998), doi:10.1063/1.476576), which NWChem
@@ -113,6 +115,18 @@ class ZORAHelperBase:
     def _geometry_cache_key(self):
         return self.mol.atom_coords().tobytes()
 
+    def _check_geometry(self):
+        '''Returns (key, cached_hcore_or_None). If the geometry moved since the
+        last build, drop every geometry-dependent cache (atom params and the
+        helper-owned grid) so a stale coordinate set can never be reused.'''
+        key = self._geometry_cache_key()
+        if self._hcore_cache is not None and key == self._cache_key:
+            return key, self._hcore_cache
+        if self._cache_key is not None and key != self._cache_key:
+            self._atom_params = None
+            self.grids = None
+        return key, None
+
     def _build_atom_params(self):
         mol = self.mol
         coords = np.asarray(mol.atom_coords())        # [natm, 3], bohr
@@ -129,6 +143,10 @@ class ZORAHelperBase:
             for ia in range(natm):
                 z = mol.atom_charge(ia)
                 z_int = int(round(z))
+                if z_int == 0:
+                    # Ghost / counterpoise atom: zero nuclear charge and zero screening
+                    per_atom.append((np.zeros(0), np.zeros(0)))
+                    continue
                 if z_int < 1 or z_int > 104:
                     raise NotImplementedError(
                         f'No MAPA model potential tabulated for Z={z_int} '
@@ -159,20 +177,60 @@ class ZORAHelperBase:
         return self._atom_params
 
     def get_grids(self, mf=None):
-        '''Reuse mf.grids if mf is a KohnShamDFT instance (RKS/UKS/GKS/...);
-        otherwise build a standalone, denser-than-default grid, since the
-        ZORA correction is only ever built once per geometry regardless.'''
+        '''Build a dedicated ZORA quadrature grid (never reuse mf.grids).
+
+        The integrand Delta-kappa(r) grad(chi_u).grad(chi_v) is dominated by
+        the tightest core functions and by the region r < Z/(2c^2) where
+        Delta-kappa saturates at -1/2.  A default level-3 DFT grid gives heavy
+        atoms only ~75-100 Treutler radial points, which leaves the correction
+        unconverged by ~2 Ha (Hg), ~300 Ha (Pb) and ~1300 Ha (U) in tr(D dT).
+        The radial count is therefore chosen per element from the tightest
+        primitive exponent on that atom (converged to ~1e-6 Ha against a
+        (4000, 302) reference for sarc-dkh2 Hg/U); the angular grid matters
+        little because the near-nuclear integrand is nearly spherical.  The
+        build is a one-time cost per geometry.  `mf` is accepted for API
+        compatibility and ignored.
+        '''
         if self.grids is not None:
             return self.grids
         from gpu4pyscf.dft import gen_grid
-        if mf is not None and getattr(mf, 'grids', None) is not None:
-            grids = mf.grids
-        else:
-            grids = gen_grid.Grids(self.mol)
-            grids.atom_grid = (99, 302)
-            grids.build()
+        mol = self.mol
+        grids = gen_grid.Grids(mol)
+        grids.atom_grid = zora_atom_grid(mol)
+        grids.build()
         self.grids = grids
         return grids
+
+
+def zora_radial_points(max_exponent):
+    '''Treutler radial points needed to converge the ZORA integrals for an
+    atom whose tightest primitive exponent is `max_exponent` (Bohr^-2).'''
+    if max_exponent < 1e3:
+        return 100
+    if max_exponent < 1e5:
+        return 200
+    if max_exponent < 1e7:
+        return 350
+    return 500
+
+
+def zora_atom_grid(mol, n_ang=302):
+    '''Per-element (n_rad, n_ang) dict for gen_grid.Grids.atom_grid, with
+    n_rad from zora_radial_points() of the tightest exponent on each element
+    (max over all atoms of that symbol, so a dict keyed by symbol is safe).'''
+    max_exp = {}
+    for ia in range(mol.natm):
+        symb = mol.atom_symbol(ia)
+        shells = mol.atom_shell_ids(ia)
+        if len(shells) == 0:
+            continue
+        e = max(float(mol.bas_exp(b).max()) for b in shells)
+        max_exp[symb] = max(e, max_exp.get(symb, 0.0))
+    return {symb: (zora_radial_points(e), n_ang) for symb, e in max_exp.items()}
+
+
+_ATOM_BATCH = 16
+_TWO_OVER_SQRT_PI = 2.0 / np.sqrt(np.pi)
 
 
 def eval_dkappa(coords, atom_params, light_speed, model_potential):
@@ -190,29 +248,43 @@ def eval_dkappa(coords, atom_params, light_speed, model_potential):
         cp.ndarray [nblk], real.
     '''
     atom_coords, atom_charges, atom_alphas, atom_coeffs = atom_params
-    diff = coords[None, :, :] - atom_coords[:, None, :]      # [natm, nblk, 3]
-    r = cp.linalg.norm(diff, axis=-1)                        # [natm, nblk]
-    r_safe = cp.where(r < 1e-12, cp.ones_like(r), r)
+    natm = atom_coords.shape[0]
+    nblk = coords.shape[0]
+    v = cp.zeros(nblk, dtype=cp.float64)
+    has_mapa = (model_potential == 'mapa' and atom_alphas.shape[1] > 0)
 
-    v = -cp.einsum('a,ag->g', atom_charges, 1.0 / r_safe)    # [nblk]
+    # Accumulate in atom batches so peak [batch, max_k, nblk] stays < 40 MB
+    # even on 200+ atom actinide complexes.
+    for a0 in range(0, natm, _ATOM_BATCH):
+        a1 = min(a0 + _ATOM_BATCH, natm)
+        ac = atom_coords[a0:a1]                              # [b, 3]
+        az = atom_charges[a0:a1]                             # [b]
+        diff = coords[None, :, :] - ac[:, None, :]           # [b, nblk, 3]
+        r = cp.linalg.norm(diff, axis=-1)                    # [b, nblk]
+        r_safe = cp.where(r < 1e-12, 1e-12, r)
+        v -= cp.einsum('a,ag->g', az, 1.0 / r_safe)
 
-    if model_potential == 'mapa' and atom_alphas.shape[1] > 0:
-        alpha = atom_alphas[:, :, None]                       # [natm, max_k, 1]
-        rr = r[:, None, :]                                    # [natm, 1, nblk]
-        rr_safe = r_safe[:, None, :]
-        near0 = rr < 1e-8
-        far_term = erf(cp.sqrt(alpha) * rr_safe) / rr_safe
-        near_term = 2.0 * cp.sqrt(alpha / cp.pi) * cp.ones_like(rr)
-        screened = cp.where(near0, near_term, far_term)       # [natm, max_k, nblk]
-        v = v + cp.einsum('ak,akg->g', atom_coeffs, screened)
+        if has_mapa:
+            # atom_alphas stores alpha_k = sqrt(zeta_k) in Bohr^-1 directly
+            alpha = atom_alphas[a0:a1, :, None]              # [b, max_k, 1]
+            coeffs = atom_coeffs[a0:a1]                      # [b, max_k]
+            rr = r[:, None, :]                               # [b, 1, nblk]
+            rr_safe = r_safe[:, None, :]
+            near0 = rr < 1e-8
+            far_term = erf(alpha * rr_safe) / rr_safe
+            near_term = _TWO_OVER_SQRT_PI * alpha
+            screened = cp.where(near0, near_term, far_term)  # [b, max_k, nblk]
+            v += cp.einsum('ak,akg->g', coeffs, screened)
 
     c2 = light_speed * light_speed
     return v / (4.0 * c2 - 2.0 * v)
 
 
-def eval_kappa_scaled_weight(coords, atom_params, light_speed, model_potential):
+def eval_kappa_scaled_weight(coords, atom_params, light_speed, model_potential,
+                             dkappa=None):
     '''kappa(r)^2 / c^2, the weight needed for the scaled-ZORA metric matrix
     S^ZORA (van Lenthe scaled orbital energies). kappa = 1/2 + Delta-kappa.'''
-    dkappa = eval_dkappa(coords, atom_params, light_speed, model_potential)
+    if dkappa is None:
+        dkappa = eval_dkappa(coords, atom_params, light_speed, model_potential)
     kappa = 0.5 + dkappa
     return kappa * kappa / (light_speed * light_speed)
