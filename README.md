@@ -1,160 +1,325 @@
-GPU plugin for PySCF
-====================
-![nightly](https://github.com/pyscf/gpu4pyscf/actions/workflows/nightly_build.yml/badge.svg)
-[![PyPI version](https://badge.fury.io/py/gpu4pyscf-cuda11x.svg)](https://badge.fury.io/py/gpu4pyscf-cuda11x)
+# PyM: GPU-Accelerated Relativistic Quantum Chemistry for PySCF
 
-Installation
---------
+**PyM** is an enhanced, heavy-element edition of [`gpu4pyscf`](https://github.com/pyscf/gpu4pyscf) built for running fast Density Functional Theory (DFT) and Hartree–Fock (HF) calculations on **transition metals, lanthanides, and actinides** using NVIDIA GPUs.
 
-> [!NOTE]
-> The compiled binary packages support compute capability 7.0 and later (Volta and later, such as Tesla V100, RTX 20 series and later).
+This guide is written for chemists with minimal command-line (CLI) or High-Performance Computing (HPC) experience. Starting right after you connect via `ssh`, every command to clone, install dependencies, compile the GPU kernels, and run calculations is detailed step by step.
 
-To check your installed CUDA Toolkit version, run
-```sh
-nvcc --version
-```
-Then, install the appropriate package based on your CUDA version:
+---
 
-| Platform      | Command                               | cutensor (**highly recommended**)|
-----------------| --------------------------------------|----------------------------------|
-| **CUDA 11.x** |  ```pip3 install gpu4pyscf-cuda11x``` | ```pip3 install cutensor-cu11``` |
-| **CUDA 12.x** |  ```pip3 install gpu4pyscf-cuda12x``` | ```pip3 install cutensor-cu12``` |
-| **CUDA 13.x** |  ```pip3 install gpu4pyscf-cuda13x``` | ```pip3 install cutensor-cu13``` |
+## Core Capabilities
 
-The versions of CuPy and cuTENSOR are strongly interdependent and should not be combined arbitrarily.
-The recommended combinations include:
-1. CuPy 13.3.0 + cuTENSOR 2.0.2
-2. CuPy 13.4.1 + cuTENSOR 2.2.0
+Standard GPU quantum chemistry codes struggle with heavy elements ($d$- and $f$-block metals) because core electrons move at relativistic speeds and $f$-orbitals require specialized algorithms. **PyM** provides a complete, GPU-accelerated relativistic toolkit:
 
-Using other versions or combinations may lead to failures in functionality. 
-We **recommend** creating a dedicated environment using:
-```sh
-pip3 install --no-cache-dir -r requirements.txt
-```
-This ensures compatibility and reproducibility, especially since this configuration is used in our nightly benchmarks.
+| Relativistic Method | When to Use It | Scalar (1-Component) | Spin-Orbit (2-Component) |
+| :--- | :--- | :--- | :--- |
+| **Relativistic ECPs**<br>*(Effective Core Potentials)* | **Best for large complexes (50–250+ atoms).** Replaces inner core electrons with an analytic pseudopotential (`def2-TZVP`, `stuttgart-rsc`, `crenbl`). Supports **analytical energies, nuclear gradients (geometry optimization), and Hessians (vibrational frequencies)**. | Automatic when `ecp=...` is set on `RKS` / `UKS` | `get_ecp_so()` / `get_soc_1e()` with `GHF` / `GKS` |
+| **ZORA**<br>*(Zeroth-Order Regular Approximation)* | **Best for direct comparison with ADF.** All-electron relativistic Hamiltonian using van Wüllen's Model Atomic Potential Approximation (`MAPA`) on the DFT grid. Includes **Scaled ZORA** orbital and total energies. | `mf.sfzora()` on `RKS` / `UKS` / `RHF` / `UHF` | `mf.zora()` on `GKS` / `GHF` |
+| **X2C**<br>*(Exact Two-Component)* | **Best for high-accuracy all-electron calculations.** Exact 1-electron Dirac decoupling using all-electron relativistic basis sets (`x2c-TZVPall`, `ANO-RCC`, `SARC-ZORA`). | `mf.sfx2c1e()` on `RKS` / `UKS` / `RHF` / `UHF` | `mf.x2c1e()` on `GKS` / `GHF` |
 
-Compilation
---------
-To compile the package, run the following commands:
-```sh
-git clone https://github.com/pyscf/gpu4pyscf.git
-cd gpu4pyscf
-cmake -S gpu4pyscf/lib -B build/temp.gpu4pyscf
-cmake --build build/temp.gpu4pyscf -j 4
-CURRENT_PATH=`pwd`
-export PYTHONPATH="${PYTHONPATH}:${CURRENT_PATH}"
-```
-Then install cutensor and cupy for acceleration (please switch the versions according to your runtime CUDA environment!)
-```sh
-pip3 install cutensor-cu12 cupy-cuda12x
-```
-There shouldn't be cupy or cutensor compilation during pip install process. If you see the following warning at the beginning of a gpu4pyscf job, it implies problems with cupy and cutensor installation (likely a version mismatch, or multiple versions of same package installed).
-```
-<repo_path>/gpu4pyscf/lib/cutensor.py:<line_number>: UserWarning: using cupy as the tensor contraction engine.
+**Additional Heavy-Element Upgrades Included:**
+- **Corrected $f$-Block Solvation Radii:** Built-in `C-PCM`, `COSMO`, and `IEF-PCM` implicit solvation automatically assigns physical UFF radii to all lanthanides (`La`–`Lu`) and actinides (`Ac`–`Lr`).
+- **High-Speed Hybrid DFT Exchange:** Adaptive primitive decontraction accelerates B3LYP, PBE0, and M06-2X exact exchange on transition-metal complexes.
+- **Two Production Benchmark Suites:**
+  1. **Transition-Metal Benchmark (`benchmarks/transition_metal_benchmark/`):** 112 realistic transition-metal complexes from the Microsoft Accelerated-DFT dataset (18–143 atoms, Sc to Pt).
+  2. **LANL $f$-Element Benchmark (`benchmarks/f_element_benchmark/`):** 39 experimental lanthanide and actinide coordination complexes (16–211 atoms, Ce to Cm).
+
+---
+
+## Step 1: Clone the Repository
+
+Once you are connected to the cluster via `ssh`, navigate to the folder where you want to store the code (`$HOME` or `$SCRATCH`) and clone the repository:
+
+```bash
+# 1. Move to your home directory (or `cd $SCRATCH` if your home storage quota is tight)
+cd $HOME
+
+# 2. Download the repository from GitHub
+git clone https://github.com/najoyner01/PyM.git
+
+# 3. Enter the repository folder
+cd PyM
+
+# 4. Save the current folder path into a variable called REPO
+export REPO=$PWD
 ```
 
-Features
---------
-- Density fitting scheme and direct SCF scheme;
-- SCF, analytical gradient, and analytical Hessian calculations for Hartree-Fock and DFT;
-- LDA, GGA, mGGA, hybrid, and range-separated functionals via [libXC](https://gitlab.com/libxc/libxc/-/tree/master/);
-- Spin-conserved and spin-flip TDA and TDDFT for excitated states;
-- Geometry optimization and transition state search via [geomeTRIC](https://geometric.readthedocs.io/en/latest/);
-- Atomic Simulation Environment ([ASE](https://gitlab.com/ase/ase)) interface;
-- Dispersion corrections via [DFTD3](https://github.com/dftd3/simple-dftd3) and [DFTD4](https://github.com/dftd4/dftd4);
-- Analytical gradient and analytical Hessian for nonlocal functional correction (vv10);
-- GPU accelerated ECP;
-- PCM models, their analytical gradients, and analytical Hessian matrix;
-- SMD solvent model;
-- Unrestricted Hartree-Fock and unrestricted DFT, gradient, and Hessian;
-- CHELPG, ESP, and RESP atomic charge;
+*(Beginner Tip: Lines starting with `#` are comments for humans—the terminal ignores them. You can copy and paste whole blocks of commands directly into your terminal.)*
 
-The following features are still in the experimental stage
-- MP2/DF-MP2 and CCSD;
-- Polarizability, IR, and NMR shielding;
-- Raman spectrum;
-- QM/MM with PBC;
-- Multi-GPU for both direct SCF and density fitting;
-- SCF and DFT with periodic boundary condition;
-- Non-adiabatic coupling for TDDFT;
-- Energy decomposition analysis;
+---
 
-Limitations
---------
-- Atomic basis up to g orbitals;
-- Auxiliary basis up to i orbitals;
-- Density fitting scheme up to ~168 atoms with def2-tzvpd basis, bounded by CPU memory;
-- meta-GGA with density laplacian;
-- Double hybrid functionals are not supported;
-- Hessian of TDDFT is not supported;
+## Step 2: Load System Modules & Install Python Dependencies
 
-Examples
---------
+**PyM** requires two system-level dependencies (**Python 3.11+** and the **NVIDIA CUDA Toolkit 12 or 13** with `cmake >= 3.19`) plus a set of Python packages installed inside an isolated virtual environment (`venv`).
+
+### 2.1 Load the System Modules (NERSC Perlmutter)
+On NERSC Perlmutter, load the pre-installed Python 3.13 and CUDA 13.2 toolkit modules:
+
+```bash
+module load python/3.13 cudatoolkit
+```
+
+### 2.2 Create the Virtual Environment and Install Packages
+Run the following commands to create a private Python environment inside `$REPO/venv` and install the required packages:
+
+```bash
+# 1. Create the virtual environment folder (takes ~15 seconds)
+python3 -m venv $REPO/venv
+
+# 2. Activate the virtual environment (your terminal prompt will now show `(venv)`)
+source $REPO/venv/bin/activate
+
+# 3. Upgrade the package installer (`pip`) and install the pinned dependencies
+pip install --upgrade pip
+pip install --no-cache-dir \
+  cupy-cuda13x==14.2.0 \
+  cutensor-cu13==2.7.0 \
+  pyscf==2.13.0 \
+  gpu4pyscf-libxc-cuda12x==0.8.1 \
+  pyscf-dispersion==1.5.0 \
+  geometric==1.1.0 \
+  basis-set-exchange==0.11 \
+  matplotlib \
+  pytest
+```
+
+### What Each Dependency Does
+| Package | Version | Purpose |
+| :--- | :--- | :--- |
+| `pyscf` | `2.13.0` | Base CPU quantum chemistry framework (molecular setup, basis sets, initial guesses). |
+| `cupy-cuda13x` | `14.2.0` | GPU array library (the GPU equivalent of NumPy) compiled for CUDA 13. |
+| `cutensor-cu13` | `2.7.0` | NVIDIA's high-speed GPU tensor contraction library used for density fitting and post-HF. |
+| `gpu4pyscf-libxc-cuda12x` | `0.8.1` | Pre-compiled exchange-correlation functional library (`libxc.so`). *(Note: Despite `cuda12x` in the package name, `libxc.so` is a host library that works on CUDA 13 and saves ~20 minutes of compilation.)* |
+| `pyscf-dispersion` | `1.5.0` | Grimme DFT-D3(BJ) and DFT-D4 empirical dispersion corrections. |
+| `geometric` | `1.1.0` | Internal-coordinate geometry optimization engine (`geomeTRIC`). |
+| `basis-set-exchange` | `0.11` | Access to extended relativistic and all-electron basis sets. |
+| `matplotlib` & `pytest` | Latest | Generating benchmark figures/reports and running the automated test suite. |
+
+*(Note: If you are on a **CUDA 12** system instead of CUDA 13, install the CUDA 12 pins via `pip install --no-cache-dir -r requirements.txt`.)*
+
+---
+
+## Step 3: Compile the GPU CUDA Kernels (One-Time Build)
+
+Next, compile the custom CUDA C++ integral libraries (`libgecp.so`, `libgvhf_rys.so`, `libgint.so`, etc.). You only need to run this step **once** (and you can run it right on the login node):
+
+```bash
+cd $REPO
+
+# Configure the build for NVIDIA A100 GPUs (compute capability 80)
+cmake -S gpu4pyscf/lib -B build/temp.gpu4pyscf -DCUDA_ARCHITECTURES=80-real -DBUILD_LIBXC=OFF
+
+# Compile using 16 parallel CPU threads
+cmake --build build/temp.gpu4pyscf -j 16
+```
+
+- **How long does this take?** Expect **15 to 25 minutes**. The quantum chemistry integral kernels are heavily templated across orbital angular momenta ($s, p, d, f, g$).
+- **Verify the build:** Once `[100%] Built target ...` finishes, check that the compiled `.so` shared libraries exist:
+  ```bash
+  ls gpu4pyscf/lib/*.so
+  ```
+  You should see 12 `.so` files (including `libgecp.so`, `libgint.so`, `libgdft.so`, and `libgvhf_rys.so`).
+
+---
+
+## Step 4: Activating Your Environment & Verifying Setup
+
+Whenever you open a new terminal session or submit a batch job, your shell needs to reload the modules, activate `venv`, and point `PYTHONPATH` to this folder.
+
+The repository includes [`env.sh`](env.sh) to do all of this in one command:
+
+```bash
+source ~/PyM/env.sh
+```
+
+Run these two quick checks to confirm everything is working:
+
+```bash
+# Check 1: Verify CuPy sees the GPU and can run a simple array sum (expect: cc 80 and 90.0)
+python -c "import cupy; d=cupy.cuda.Device(0); print('cc', d.compute_capability); print((cupy.arange(10.)*2).sum())"
+
+# Check 2: Verify gpu4pyscf imports from your cloned repository
+python -c "import pyscf, gpu4pyscf; print('PySCF:', pyscf.__version__, '| Loaded from:', gpu4pyscf.__file__)"
+```
+
+---
+
+## Step 5: Running Calculations (Examples)
+
+Save any of the examples below to a Python script (e.g., `calc.py`) and run it with `python calc.py`.
+
+### Example 1: Relativistic ECP + Hybrid DFT + Solvation (`[UO2Cl4]2-`)
 ```python
 import pyscf
+from pyscf import df
+from gpu4pyscf.dft import rks
 
-atom ='''
-O       0.0000000000    -0.0000000000     0.1174000000
-H      -0.7570000000    -0.0000000000    -0.4696000000
-H       0.7570000000     0.0000000000    -0.4696000000
-'''
+# Uranium uses the Stuttgart-Koeln small-core relativistic ECP (60 core electrons)
+# Oxygen and Chlorine use the def2-TZVP basis set
+mol = pyscf.M(
+    atom='''
+    U     0.000000    0.000000    0.000000
+    O     0.000000    0.000000    1.770000
+    O     0.000000    0.000000   -1.770000
+    Cl    2.670000    0.000000    0.000000
+    Cl   -2.670000    0.000000    0.000000
+    Cl    0.000000    2.670000    0.000000
+    Cl    0.000000   -2.670000    0.000000
+    ''',
+    charge=-2,
+    spin=0,  # 2S = n_alpha - n_beta (0 for closed-shell singlet)
+    basis={'U': 'stuttgart-rsc', 'O': 'def2-tzvp', 'Cl': 'def2-tzvp'},
+    ecp={'U': 'stuttgart-rsc'},
+    verbose=4
+)
 
-mol = pyscf.M(atom=atom, basis='def2-tzvpp')
-mf = rks.RKS(mol, xc='b3lyp').density_fit().to_gpu()  # move PySCF object to GPU4PySCF object
+# Set up Hybrid DFT (PBE0) on the GPU with auto-generated auxiliary basis for Density Fitting
+auxbasis = df.addons.make_auxbasis(mol, mp2fit=False)
+mf = rks.RKS(mol, xc='pbe0').density_fit(auxbasis=auxbasis)
 
-e_dft = mf.kernel()  # compute total energy
-print(f"total energy = {e_dft}")
+# Optional: Add C-PCM implicit water solvation and D3(BJ) dispersion
+mf = mf.PCM()
+mf.with_solvent.method = 'C-PCM'
+mf.with_solvent.eps = 78.3553
+mf.disp = 'd3bj'
 
-g = mf.Gradients()
-g_dft = g.kernel()   # compute analytical gradient
-
-h = mf.Hessian()
-h_dft = h.kernel()   # compute analytical Hessian
+# Compute Total Energy and Analytical Nuclear Gradients (Forces)
+energy = mf.kernel()
+forces = mf.Gradients().kernel()
+print(f"Converged Energy: {energy:.8f} Hartree")
+print(f"Max Force on any atom: {abs(forces).max():.6f} Hartree/Bohr")
 ```
 
-Find more examples in [gpu4pyscf/examples](https://github.com/pyscf/gpu4pyscf/tree/master/examples)
+### Example 2: All-Electron Scalar ZORA & Spin-Orbit ZORA (`[UO2]2+`)
+> [!IMPORTANT]
+> **Never combine `.zora()` or `.x2c1e()` with an ECP (`ecp=...`) on the same atom.** ZORA and X2C are **all-electron** relativistic methods and require an all-electron relativistic basis set (such as `x2c-tzvpall`, `sarc-zora`, or `ano-rcc`).
 
-Benchmarks
---------
-Speedup with GPU4PySCF v0.6.0 on A100-80G over Q-Chem 6.1 on 32-cores CPU (density fitting, SCF, def2-tzvpp, def2-universal-jkfit, B3LYP, (99,590))
+```python
+import pyscf
+from pyscf import df
+from gpu4pyscf.dft import rks, gks
 
-| mol               |   natm |    LDA |    PBE |   B3LYP |    M06 |   wB97m-v |
-|:------------------|-------:|-------:|-------:|--------:|-------:|----------:|
-| 020_Vitamin_C     |     20 |   2.86 |   6.09 |   13.11 |  11.58 |     17.46 |
-| 031_Inosine       |     31 |  13.14 |  15.87 |   16.57 |  25.89 |     26.14 |
-| 033_Bisphenol_A   |     33 |  12.31 |  16.88 |   16.54 |  28.45 |     28.82 |
-| 037_Mg_Porphin    |     37 |  13.85 |  19.03 |   20.53 |  28.31 |     30.27 |
-| 042_Penicillin_V  |     42 |  10.34 |  13.35 |   15.34 |  22.01 |     24.2  |
-| 045_Ochratoxin_A  |     45 |  13.34 |  15.3  |   19.66 |  27.08 |     25.41 |
-| 052_Cetirizine    |     52 |  17.79 |  17.44 |   19    |  24.41 |     25.87 |
-| 057_Tamoxifen     |     57 |  14.7  |  16.57 |   18.4  |  24.86 |     25.47 |
-| 066_Raffinose     |     66 |  13.77 |  14.2  |   20.47 |  22.94 |     25.35 |
-| 084_Sphingomyelin |     84 |  14.24 |  12.82 |   15.96 |  22.11 |     24.46 |
-| 095_Azadirachtin  |     95 |   5.58 |   7.72 |   24.18 |  26.84 |     25.21 |
-| 113_Taxol         |    113 |   5.44 |   6.81 |   24.58 |  29.14 |    nan    |
+mol = pyscf.M(
+    atom='U 0 0 0; O 0 0 1.71; O 0 0 -1.71',
+    charge=2,
+    spin=0,
+    basis={'U': 'ano-rcc', 'O': 'def2-tzvp'},
+    verbose=4
+)
+auxbasis = df.addons.make_auxbasis(mol, mp2fit=False)
 
-Find more benchmarks in [gpu4pyscf/benchmarks](https://github.com/pyscf/gpu4pyscf/tree/master/benchmarks)
+# --- 1-Component Scalar ZORA ---
+mf_scalar = rks.RKS(mol, xc='pbe0').density_fit(auxbasis=auxbasis).sfzora()
+e_scalar = mf_scalar.kernel()
+print(f"Scalar ZORA Energy:        {e_scalar:.8f} Ha")
+print(f"Scaled ZORA Correction:    {mf_scalar.e_scaled_zora_corr:.8f} Ha")
 
-References
----------
+# --- 2-Component Spin-Orbit ZORA ---
+mf_soc = gks.GKS(mol, xc='pbe0').density_fit(auxbasis=auxbasis).zora()
+e_soc = mf_soc.kernel()
+print(f"Spin-Orbit ZORA Energy:    {e_soc:.8f} Ha")
 ```
-@misc{li2024introducting,
-      title={Introducing GPU-acceleration into the Python-based Simulations of Chemistry Framework},
-      author={Rui Li and Qiming Sun and Xing Zhang and Garnet Kin-Lic Chan},
-      year={2024},
-      eprint={2407.09700},
-      archivePrefix={arXiv},
-      primaryClass={physics.comp-ph},
-      url={https://arxiv.org/abs/2407.09700},
-}
 
-@misc{wu2024enhancing,
-      title={Enhancing GPU-acceleration in the Python-based Simulations of Chemistry Framework},
-      author={Xiaojie Wu and Qiming Sun and Zhichen Pu and Tianze Zheng and Wenzhi Ma and Wen Yan and Xia Yu and Zhengxiao Wu and Mian Huo and Xiang Li and Weiluo Ren and Sheng Gong and Yumin Zhang and Weihao Gao},
-      year={2024},
-      eprint={2404.09452},
-      archivePrefix={arXiv},
-      primaryClass={physics.comp-ph},
-      url={https://arxiv.org/abs/2404.09452},
-}
+### Example 3: All-Electron Scalar X2C & Spin-Orbit X2C
+To use the **1-Electron Exact Two-Component (X2C)** Hamiltonian instead of ZORA on the same all-electron `mol` object above, swap `.sfzora()` / `.zora()` for `.sfx2c1e()` / `.x2c1e()`:
+
+```python
+# 1-Component Spin-Free X2C (Scalar Relativistic)
+mf_sfx2c = rks.RKS(mol, xc='pbe0').density_fit(auxbasis=auxbasis).sfx2c1e()
+e_sfx2c = mf_sfx2c.kernel()
+
+# 2-Component Spin-Orbit X2C
+mf_sox2c = gks.GKS(mol, xc='pbe0').density_fit(auxbasis=auxbasis).x2c1e()
+e_sox2c = mf_sox2c.kernel()
 ```
+
+---
+
+## Step 6: Running on Dedicated GPU Compute Nodes (Slurm)
+
+Avoid running production calculations on shared login nodes. Request a dedicated GPU compute node using Slurm:
+
+### Option A: Interactive GPU Node (`salloc`)
+Request 1 node with 1 A100 GPU for 60 minutes (replace `<your_account>_g` with your NERSC project account):
+
+```bash
+salloc -A <your_account>_g -C gpu -q interactive -t 01:00:00 -N 1 -G 1
+source ~/PyM/env.sh
+python calc.py
+pytest gpu4pyscf/gto/tests/test_ecp.py gpu4pyscf/zora/tests/test_zora.py -v
+```
+
+### Option B: Background Batch Job (`sbatch`)
+Save the following as `submit_job.sbatch` and submit with `sbatch submit_job.sbatch`:
+
+```bash
+#!/bin/bash
+#SBATCH -A <your_account>_g
+#SBATCH -C gpu
+#SBATCH -q regular
+#SBATCH -N 1
+#SBATCH -n 1
+#SBATCH -c 32
+#SBATCH -G 1
+#SBATCH -t 02:00:00
+#SBATCH -J pym_dft
+#SBATCH -o job_%j.out
+#SBATCH -e job_%j.err
+
+source $HOME/PyM/env.sh
+export OMP_NUM_THREADS=16
+
+srun -n 1 --gpus-per-task=1 python calc.py
+```
+- Check queue status: `squeue --me`
+- Cancel a job: `scancel <job_id>`
+
+---
+
+## Step 7: Running the Benchmark Suites
+
+### 1. LANL $f$-Element Benchmark (`benchmarks/f_element_benchmark/`)
+39 experimental lanthanide (`Ce`–`Er`) and actinide (`Th`, `U`, `Np`, `Pu`, `Am`, `Cm`) coordination complexes (16 to 211 atoms, 570 to 3747 AOs, 33 open-shell). Uses `stuttgart-rsc` on the $f$-element metal, `def2-TZVP` on ligands, and automatic density fitting.
+
+```bash
+source ~/PyM/env.sh
+
+# Preview all 39 systems and AO counts without running SCF (--dry-run)
+python benchmarks/f_element_benchmark/run_bench.py --dry-run
+
+# Run a single element subset interactively on a GPU node (e.g., all Americium complexes)
+python benchmarks/f_element_benchmark/run_bench.py --only Am --devices gpu
+
+# Submit the full Slurm job from the repo root
+mkdir -p logs && sbatch benchmarks/f_element_benchmark/run_bench_lanl.sbatch
+```
+
+### 2. Transition-Metal Benchmark (`benchmarks/transition_metal_benchmark/`)
+112 transition-metal complexes (`Sc`, `Cr`, `Mn`, `Fe`, `Y`, `Mo`, `Ru`, `Rh`, `Pd`, `La`, `W`, `Pt`) from the Microsoft Accelerated-DFT dataset (18 to 143 atoms, 367 to 2767 AOs at `def2-TZVP`) across 6 functionals (`SVWN`, `PBE`, `TPSS`, `B3LYP`, `PBE0`, `M06-2X`).
+
+```bash
+source ~/PyM/env.sh
+
+# Preview the benchmark table
+python benchmarks/transition_metal_benchmark/run_bench.py --dry-run
+
+# Run a single metal subset on the GPU
+python benchmarks/transition_metal_benchmark/run_bench.py --only W --functionals pbe0 --devices gpu
+
+# Submit the full GPU/CPU sharded Slurm benchmark suites
+cd benchmarks/transition_metal_benchmark
+sbatch run_bench_ms_gpu.sbatch
+sbatch run_bench_ms_cpu.sbatch
+```
+
+---
+
+## Troubleshooting Common Errors
+
+| Error Message | Cause & Fix |
+| :--- | :--- |
+| `ModuleNotFoundError: No module named 'gpu4pyscf'` (or `'cupy'`) | The environment is not active in your current shell. Run: `source ~/PyM/env.sh` |
+| `ImportError: libcublas.so.13: cannot open shared object file` | The `cudatoolkit` module is not loaded. Run: `source ~/PyM/env.sh` |
+| `OSError: .../libgecp.so: cannot open shared object file` | Step 3 (compiling the CUDA C++ extensions with `cmake`) has not been run yet. Run Step 3. |
+| `NotImplementedError: ZORA cannot be combined with ECP` | Both `ecp=...` and `.zora()` / `.sfzora()` were specified. Remove `ecp=...` and use an all-electron basis (`ano-rcc`, `x2c-tzvpall`) for ZORA/X2C, OR remove `.zora()` to use the relativistic ECP. |
+| `cupy.cuda.memory.OutOfMemoryError` | The molecule is too large for 4-center integrals in 40 GB GPU VRAM. Enable density fitting: `mf = mf.density_fit(auxbasis=df.addons.make_auxbasis(mol, mp2fit=False))`. |
+| `Disk quota exceeded` during `pip install` or `cmake` | Your `$HOME` directory quota (40 GB on NERSC) is full. Run `myquota` to check, and clone/build inside `$SCRATCH` instead. |

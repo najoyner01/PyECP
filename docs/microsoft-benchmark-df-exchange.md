@@ -3,11 +3,11 @@
 Status: measured and reasoned through; **nothing implemented**. No shard
 group exists yet. The plumbing it would use (`mf.density_fit()`,
 `--density-fit`/`--auxbasis` CLI flags) already exists in both gpu4pyscf and
-`benchmarks/microsoft_benchmark/run_bench.py` — this is a benchmarking
+`benchmarks/transition_metal_benchmark/run_bench.py` — this is a benchmarking
 decision and a new shard group, not new gpu4pyscf code.
 
 Written for whichever agent picks this up next. Read `benchmarks/
-microsoft_benchmark/PLAN.md` first for the shard-group / manifest machinery
+transition_metal_benchmark/PLAN.md` first for the shard-group / manifest machinery
 this would plug into; this doc assumes that context.
 
 ## 1. Where this came from
@@ -25,7 +25,7 @@ benchmark:
 | **PBE0** | 7 | **5.33x** | 3.61x | 7.72x |
 | **M06-2X** | 8 | **5.31x** | 2.70x | 9.42x |
 
-(From `benchmarks/microsoft_benchmark/results_microsoft.jsonl`, converged
+(From `benchmarks/transition_metal_benchmark/results_microsoft.jsonl`, converged
 GPU/CPU pairs only — see that directory's `PLAN.md` for how non-converged
 pairs were excluded.)
 
@@ -37,7 +37,7 @@ plain HF, not a cheaper DFT-specific approximation. On GPU this resolves to
 `gpu4pyscf/scf/jk.py:get_k` (line 167), which runs the `libgvhf_rys`/`libgint`
 CUDA kernels directly on device memory — already fast in absolute terms, but
 it scales much more steeply with system size than the pure-functional path.
-The per-cycle cost model fitted in `benchmarks/microsoft_benchmark/
+The per-cycle cost model fitted in `benchmarks/transition_metal_benchmark/
 run_bench.py` (`COST_MODEL`) has GPU pure at `nao^0.56` and GPU hybrid at
 `nao^2.25` — the GPU's advantage over 16 CPU threads shrinks specifically
 because of this term, not the XC grid integration.
@@ -62,7 +62,7 @@ Two modes matter here, both already implemented:
   hf.SCF.get_k(self, ...)`). This isolates how much of the DF speedup and
   DF error comes from J vs. K — not yet measured here (see §6).
 
-`benchmarks/microsoft_benchmark/run_bench.py` already exposes this on the
+`benchmarks/transition_metal_benchmark/run_bench.py` already exposes this on the
 CLI: `--density-fit` (applies `mf.density_fit(auxbasis=args.auxbasis)` to
 **both devices**, so the comparison stays fair) and `--auxbasis` (default
 `def2-universal-jkfit`). It is wired into `build_mf`, the warmup pass, and
@@ -85,7 +85,7 @@ solid — reproduced twice, consistent with this system's already-recorded
 exact-K CPU time (59.7s) in `results_microsoft.jsonl`. **Before acting on
 this, re-run on an allocated exclusive compute node** (the same way the real
 benchmark does — see `run_bench_ms_gpu.sbatch` / `run_bench_ms_cpu.sbatch` in
-`benchmarks/microsoft_benchmark/`) to get trustworthy absolute GPU numbers.
+`benchmarks/transition_metal_benchmark/`) to get trustworthy absolute GPU numbers.
 The qualitative conclusion (DF helps GPU more than CPU) reproduced across
 both noisy attempts and is consistent with the mechanism in §1, so it's
 reported with that confidence level — directional, not final.
@@ -161,7 +161,7 @@ user — the options are, roughly:
 ## 5. If approved: implementation sketch (Option 1)
 
 Assumes the "second track" framing above. Follows the exact pattern of the
-existing `gpu`/`cpu`/`cr` shard groups in `benchmarks/microsoft_benchmark/`
+existing `gpu`/`cpu`/`cr` shard groups in `benchmarks/transition_metal_benchmark/`
 (see `PLAN.md` §3, §4, §5 for the shard/manifest conventions this reuses).
 
 1. **Scope**: only the 3 hybrid functionals need a DF-K track — SVWN/PBE/

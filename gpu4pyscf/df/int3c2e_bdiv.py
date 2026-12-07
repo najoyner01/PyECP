@@ -194,11 +194,39 @@ class Int3c2eOpt:
                         pair_batch_sizes.append(bas_ij.size)
                     else:
                         pair_batch_sizes[-1] += bas_ij.size
-                ao_pair_offsets = ao_pair_loc[shl_pair_offsets].get()
+                full_ao_pair_cum = ao_pair_loc[shl_pair_offsets].get()
                 pair_splits = np.append(0, np.searchsorted(
                     shl_pair_offsets.get(), np.cumsum(pair_batch_sizes), side='left'))
-                ao_pair_offsets = ao_pair_offsets[pair_splits]
-                assert max(ao_pair_offsets[1:]-ao_pair_offsets[:-1]) < ao_pair_batch_size
+                # Grouping shell pairs purely by (l_i, l_j) does not itself
+                # respect ao_pair_batch_size: a single angular-momentum block
+                # can hold more AO pairs than the batch size on heavy
+                # all-electron centers (e.g. an f-block metal's own d/f
+                # shells) or an auto-generated even-tempered DF auxbasis with
+                # many shells at one l. Refine any oversized block with the
+                # same blocksize splitter used by the ungrouped path below,
+                # instead of asserting that it never happens.
+                refined = [int(pair_splits[0])]
+                for lo, hi in zip(pair_splits[:-1], pair_splits[1:]):
+                    lo, hi = int(lo), int(hi)
+                    block_cum = full_ao_pair_cum[lo:hi+1] - full_ao_pair_cum[lo]
+                    if block_cum[-1] > ao_pair_batch_size:
+                        sub = splits_by_blocksize(block_cum, ao_pair_batch_size)
+                        refined.extend(lo + s for s in sub[1:])
+                    else:
+                        refined.append(hi)
+                pair_splits = np.array(sorted(set(refined)))
+                ao_pair_offsets = full_ao_pair_cum[pair_splits]
+                max_batch = max(ao_pair_offsets[1:]-ao_pair_offsets[:-1])
+                if max_batch >= ao_pair_batch_size:
+                    # Still oversized: the finest achievable granularity (one
+                    # aggregate_shl_pairs block) is itself bigger than the
+                    # requested batch size. Not a correctness issue -- just
+                    # means this one batch uses more memory than requested --
+                    # so warn and proceed rather than aborting the SCF.
+                    logger.warn(mol, 'int3c2e pair_batch_by_l: one shell-pair '
+                                'block (%d AO pairs) exceeds ao_pair_batch_size '
+                                '(%d) even after refinement; proceeding with '
+                                'the larger batch.', max_batch, ao_pair_batch_size)
 
             else:
                 ao_pair_offsets = ao_pair_loc[shl_pair_offsets].get()

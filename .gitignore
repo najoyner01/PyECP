@@ -2,11 +2,14 @@
 *.so
 *.npz
 *.out
+*.err
 *current_revision
 **/build
 **/launch_logs
+**/logs
 **/deps
 **/.benchmarks
+venv/
 core
 **tmp*
 *.egg-info/

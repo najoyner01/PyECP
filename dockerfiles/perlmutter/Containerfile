@@ -54,7 +54,7 @@ RUN pip3 install --no-cache-dir \
         h5py==3.16.0 \
         packaging
 
-# Benchmark reporting (benchmarks/inorganic_benchmark/make_figures.py) and tests.
+# Benchmark reporting (benchmarks/f_element_benchmark/make_figures.py) and tests.
 RUN pip3 install --no-cache-dir \
         matplotlib==3.11.2 \
         pytest==9.1.1 \

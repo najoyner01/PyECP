@@ -1,2 +1,0 @@
-error: no env.sh in '/global/u1/n/najoyner/lbl_pyscf_v2/benchmarks/microsoft_benchmark'.
-Submit from the repo root: cd <repo> && sbatch benchmarks/microsoft_benchmark/run_bench_microsoft.sbatch
