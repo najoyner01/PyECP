@@ -21,7 +21,7 @@ Standard GPU quantum chemistry codes struggle with heavy elements ($d$- and $f$-
 - **High-Speed Hybrid DFT Exchange:** Adaptive primitive decontraction accelerates B3LYP, PBE0, and M06-2X exact exchange on transition-metal complexes.
 - **Two Production Benchmark Suites:**
   1. **Transition-Metal Benchmark (`benchmarks/transition_metal_benchmark/`):** 112 realistic transition-metal complexes from the Microsoft Accelerated-DFT dataset (18–143 atoms, Sc to Pt).
-  2. **LANL $f$-Element Benchmark (`benchmarks/f_element_benchmark/`):** 39 experimental lanthanide and actinide coordination complexes (16–211 atoms, Ce to Cm).
+  2. **LANL $f$-Element ZORA Benchmark (`benchmarks/f_element_benchmark/`):** 29 lanthanide and actinide coordination complexes (`Cm`, `Gd`, `Eu`; 38–54 atoms, 868–1355 AOs) replicating all-electron Scalar ZORA ADF reference calculations.
 
 ---
 
@@ -277,20 +277,21 @@ srun -n 1 --gpus-per-task=1 python calc.py
 
 ## Step 7: Running the Benchmark Suites
 
-### 1. LANL $f$-Element Benchmark (`benchmarks/f_element_benchmark/`)
-39 experimental lanthanide (`Ce`–`Er`) and actinide (`Th`, `U`, `Np`, `Pu`, `Am`, `Cm`) coordination complexes (16 to 211 atoms, 570 to 3747 AOs, 33 open-shell). Uses `stuttgart-rsc` on the $f$-element metal, `def2-TZVP` on ligands, and automatic density fitting.
+### 1. LANL $f$-Element All-Electron ZORA Benchmark (`benchmarks/f_element_benchmark/`)
+29 open-shell lanthanide (`Gd`, `Eu`) and actinide (`Cm`) coordination complexes (38 to 54 atoms, 868 to 1355 AOs, $2S = 6, 7$) replicating LANL's all-electron Scalar ZORA ADF 2022.103 calculations. Uses `SARC-ZORA` on the $f$-element metal, `jorge-TZP-ZORA` on ligands, `mf.sfzora(model_potential='mapa')`, density fitting (`make_auxbasis`), `PBE0` / `M06-2X` (with `D3(0)` dispersion), and `COSMO` / `C-PCM` solvation (`Water`, `Hexane`, and `Gas`).
 
 ```bash
 source ~/PyM/env.sh
 
-# Preview all 39 systems and AO counts without running SCF (--dry-run)
-python benchmarks/f_element_benchmark/run_bench.py --dry-run
+# Preview all 29 cases and AO counts without running SCF (--dry-run)
+python benchmarks/f_element_benchmark/run_zora_adf_bench.py --dry-run
 
-# Run a single element subset interactively on a GPU node (e.g., all Americium complexes)
-python benchmarks/f_element_benchmark/run_bench.py --only Am --devices gpu
+# Run a subset interactively on a GPU node (e.g., all Curium complexes)
+python benchmarks/f_element_benchmark/run_zora_adf_bench.py --only Cm --resume
 
-# Submit the full Slurm job from the repo root
-mkdir -p logs && sbatch benchmarks/f_element_benchmark/run_bench_lanl.sbatch
+# Submit the full Slurm job
+cd benchmarks/f_element_benchmark
+mkdir -p logs && sbatch run_zora_bench.sbatch
 ```
 
 ### 2. Transition-Metal Benchmark (`benchmarks/transition_metal_benchmark/`)

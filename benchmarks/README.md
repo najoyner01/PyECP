@@ -1,6 +1,6 @@
 # Benchmark Suites
 
-This directory contains the two primary heavy-element DFT benchmark suites for **PyM**:
+This directory contains the two production heavy-element DFT benchmark suites for **PyM**:
 
 1. **[Transition-Metal Benchmark (`transition_metal_benchmark/`)](transition_metal_benchmark/README.md)**
    - **Systems:** 112 realistic transition-metal coordination complexes (`Sc`, `Cr`, `Mn`, `Fe`, `Y`, `Mo`, `Ru`, `Rh`, `Pd`, `La`, `W`, `Pt`) from the Microsoft Accelerated-DFT dataset (18 to 143 atoms, 367 to 2767 AOs).
@@ -10,10 +10,10 @@ This directory contains the two primary heavy-element DFT benchmark suites for *
      python benchmarks/transition_metal_benchmark/run_bench.py --dry-run
      ```
 
-2. **LANL $f$-Element Benchmark (`f_element_benchmark/`)**
-   - **Systems:** 39 experimental lanthanide (`Ce`–`Er`) and actinide (`Th`, `U`, `Np`, `Pu`, `Am`, `Cm`) coordination complexes (16 to 211 atoms, 570 to 3747 AOs, 33 open-shell up to $2S = 7$).
-   - **Level of Theory:** Stuttgart–Köln small-core relativistic ECP and valence basis (`stuttgart-rsc`) on the $f$-block metal + `def2-TZVP` on all ligand atoms (`PBE`, `B3LYP`, `PBE0`), density fitting (`make_auxbasis`), grid `(75, 302)`.
+2. **[LANL $f$-Element ZORA Benchmark (`f_element_benchmark/`)](f_element_benchmark/README.md)**
+   - **Systems:** 29 lanthanide and actinide coordination complexes (`Cm`, `Gd`, `Eu`; 38 to 54 atoms, 868 to 1355 AOs, open-shell $2S = 6, 7$) replicating LANL ADF 2022.103 reference calculations.
+   - **Level of Theory:** All-electron 1-component **Scalar ZORA** (`mf.sfzora(model_potential='mapa')`) + **Scaled ZORA** orbital energies, `SARC-ZORA` basis on the $f$-element metal (`Cm`, `Gd`, `Eu`) + `jorge-TZP-ZORA` on all ligand atoms, unrestricted `PBE0` (with `D3(0)` on `Cm`/`Gd`) and `M06-2X`, density fitting (`make_auxbasis`), and implicit **COSMO / C-PCM** solvation (`Water`, `Hexane`, or `Gas`).
    - **Quick Dry Run:**
      ```bash
-     python benchmarks/f_element_benchmark/run_bench.py --dry-run
+     python benchmarks/f_element_benchmark/run_zora_adf_bench.py --dry-run
      ```
